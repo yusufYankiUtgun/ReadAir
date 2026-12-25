@@ -12,6 +12,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib, graphene, gsk};
@@ -22,7 +23,37 @@ use crate::settings::Settings;
 pub const COVER_W: f32 = 300.0;
 const CARD_W: i32 = 150;
 const CARD_H: i32 = 168;
+const GRID_GAP: i32 = 16;
+const GRID_PAD: i32 = 6;
+const CELL_W: i32 = CARD_W + 2 * GRID_PAD;
+
+/// Rafın bir satırına en çok bu kadar kart sığar.
+const MAX_COLS: i32 = 14;
+
+/// Tam sütunlara yuvarlanan raf genişliği. Yalnız pencereye bağlıdır: başlık, klasörler ve
+/// belgeler öğe sayısı ne olursa olsun aynı sol kenardan başlar. Tek sütunda başlığı sıkıştırma.
+fn shelf_width(available: i32) -> i32 {
+    let cols = (available + GRID_GAP) / (CELL_W + GRID_GAP);
+    if cols < 2 { available } else { cols.min(MAX_COLS) * (CELL_W + GRID_GAP) - GRID_GAP }
+}
+
+struct Shelf;
+impl gtk::Imp for Shelf {
+    fn measure(&self, w: &gtk::Widget, o: gtk::Orientation, size: i32) -> (i32, i32) {
+        let width = if o == gtk::Orientation::Vertical { shelf_width(size) } else { size };
+        w.first_child().map_or((0, 0), |page| page.measure(o, width))
+    }
+
+    fn allocate(&self, w: &gtk::Widget, width: i32, height: i32) {
+        if let Some(page) = w.first_child() {
+            let used = shelf_width(width);
+            page.allocate((width - used) / 2, 0, used, height);
+        }
+    }
+}
 const RECENT_LIMIT: usize = 40;
+const HISTORY_LIMIT: usize = 50;
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// Kitaplık kenar çubuğunun sürüklenerek ayarlanabilen genişlik sınırları.
 const SIDEBAR_MIN_W: f64 = 180.0;
 const SIDEBAR_MAX_W: f64 = 520.0;
@@ -87,8 +118,8 @@ pub fn palette_css() -> String {
     let mut css = String::new();
     for (id, _, hex) in PALETTE {
         css.push_str(&format!(
-            ".folder-c-{id} .folder-band {{ background-color: {hex}; }}\n\
-             .folder-c-{id} .folder-body {{ background-color: mix({hex}, #161616, 0.42); }}\n\
+            ".folder-c-{id} .folder-back {{ background-color: mix({hex}, black, 0.17); }}\n\
+             .folder-c-{id} .folder-front {{ background-image: linear-gradient(to bottom, mix({hex}, white, 0.22), {hex}); }}\n\
              .folder-icon.c-{id} {{ color: {hex}; }}\n\
              .color-dot.c-{id} {{ background-color: {hex}; }}\n"
         ));
@@ -1280,6 +1311,20 @@ pub trait Host {
 }
 
 /// Seçili görünüm: "all", "recent", "folders" (kök = Ana Menü) ya da klasör kimliği.
+/// Okuyucudan dönünce kitaplığın kaldığı yer.
+#[derive(Clone, Debug)]
+pub struct NavState {
+    selected: String,
+    expanded: HashSet<String>,
+    history: Vec<String>,
+}
+
+impl Default for NavState {
+    fn default() -> Self {
+        Self { selected: "folders".into(), expanded: HashSet::new(), history: Vec::new() }
+    }
+}
+
 pub struct LibraryInner {
     pub widget: adw::OverlaySplitView,
     store: LibraryStore,
@@ -1288,6 +1333,11 @@ pub struct LibraryInner {
     selected: RefCell<String>,
     filter: RefCell<String>,
     expanded: RefCell<HashSet<String>>,
+    /// Geri düğmesinin döneceği görünümler, en yenisi sonda.
+    history: RefCell<Vec<String>>,
+    back: gio::SimpleAction,
+    /// Son gezinme anı: klasöre çift tıklama açılan dalı geri kapatmasın.
+    navigated: Cell<Option<Instant>>,
     listbox: gtk::ListBox,
     side_scroller: gtk::ScrolledWindow,
     search_bar: gtk::SearchBar,
@@ -1300,8 +1350,7 @@ pub struct LibraryInner {
     cards: RefCell<Vec<(String, CoverView, gtk::Stack, gtk::Label)>>,
     /// Ekranda görünen sırayla belgeler (okuyucuda komşu dosyaya geçiş için).
     visible_docs: RefCell<Vec<String>>,
-    /// Tek sekmedeyken başlık çubuğunda görünen yeni sekme düğmesi.
-    new_tab_btn: gtk::Button,
+    sort_btn: gtk::MenuButton,
     /// Test: son çöpe taşıma (`op_for_tests` "undo" ile geri alınır).
     last_trashed: RefCell<Option<Trashed>>,
     /// İçeriğin üst çubukları (başlık, sekme çubuğu, arama).
@@ -1326,40 +1375,47 @@ impl LibraryView {
         listbox.add_css_class("library-nav");
         let side_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
         side_box.append(&listbox);
-        let side_header = adw::HeaderBar::builder().show_end_title_buttons(false).title_widget(&adw::WindowTitle::new("Kitaplık", "")).build();
+        let brand = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+        brand.add_css_class("library-brand");
+        brand.append(&gtk::Image::builder().icon_name(crate::APP_ID).pixel_size(32).build());
+        brand.append(&gtk::Label::new(Some(crate::APP_NAME)));
+        let side_header = adw::HeaderBar::builder().show_end_title_buttons(false).title_widget(&gtk::Label::new(None)).build();
+        side_header.pack_start(&brand);
         let side = adw::ToolbarView::new();
         side.add_top_bar(&side_header);
         let side_scroller = gtk::ScrolledWindow::builder().child(&side_box).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         side.set_content(Some(&side_scroller));
 
         // İçerik
-        let sidebar_btn = gtk::ToggleButton::builder().icon_name("sidebar-show-symbolic").tooltip_text("Kenar Çubuğu").build();
+        let sidebar_btn = gtk::ToggleButton::builder().icon_name("sidebar-show-symbolic").tooltip_text("Kenar Çubuğu (F9)").build();
         let new_tab_btn = gtk::Button::builder().icon_name("tab-new-symbolic").tooltip_text("Yeni Sekme (Ctrl+T)").action_name("win.new-tab").build();
-        let add_btn = gtk::Button::builder().icon_name("document-new-symbolic").tooltip_text("Belge Ekle").action_name("lib.add").build();
         let sort_menu = gio::Menu::new();
-        sort_menu.append(Some("Son Kullanılan"), Some("lib.sort::recent"));
+        sort_menu.append(Some("Son Kullanıma Göre"), Some("lib.sort::recent"));
         sort_menu.append(Some("Ada Göre"), Some("lib.sort::name"));
         sort_menu.append(Some("Eklenme Tarihi"), Some("lib.sort::added"));
         sort_menu.append(Some("Sayfa Sayısı (Çok → Az)"), Some("lib.sort::pages-desc"));
         sort_menu.append(Some("Sayfa Sayısı (Az → Çok)"), Some("lib.sort::pages-asc"));
         let sort_btn = gtk::MenuButton::builder().icon_name("view-sort-descending-symbolic").menu_model(&sort_menu).tooltip_text("Sırala").build();
-        let search_entry = gtk::SearchEntry::builder().placeholder_text("Kitaplıkta ara").width_chars(30).build();
+        let search_entry = gtk::SearchEntry::builder().placeholder_text("Bu görünümde ara").width_chars(8).max_width_chars(34).build();
         let search_bar = gtk::SearchBar::builder().child(&search_entry).build();
         search_bar.connect_entry(&search_entry);
-        let search_btn = gtk::ToggleButton::builder().icon_name("system-search-symbolic").tooltip_text("Ara").build();
+        let search_btn = gtk::ToggleButton::builder().icon_name("system-search-symbolic").tooltip_text("Bu görünümde ara (Ctrl+F)").build();
         search_btn.bind_property("active", &search_bar, "search-mode-enabled").bidirectional().build();
         let header = adw::HeaderBar::builder().title_widget(&gtk::Label::new(None)).build();
+        let back_btn = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text("Geri (Alt+←)").action_name("lib.back").build();
+        sidebar_btn.add_css_class("sidebar-toggle");
+        header.pack_start(&back_btn);
         header.pack_start(&sidebar_btn);
         header.pack_end(&menu_button);
         header.pack_end(&sort_btn);
         header.pack_end(&search_btn);
-        header.pack_end(&add_btn);
-        header.pack_end(&new_tab_btn);
+        header.pack_start(&new_tab_btn);
 
         let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
         page.add_css_class("library-page");
-        let clamp = adw::Clamp::builder().child(&page).maximum_size(1400).tightening_threshold(1200).build();
-        let scroller = gtk::ScrolledWindow::builder().child(&clamp).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+        let shelf = gtk::Widget::create(&["Shelf", "Widget"], "shelf", Box::new(Shelf), vec![]);
+        page.set_parent(&shelf);
+        let scroller = gtk::ScrolledWindow::builder().child(&shelf).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
         let content = adw::ToolbarView::new();
         content.add_top_bar(&header);
         content.add_top_bar(&search_bar);
@@ -1383,9 +1439,15 @@ impl LibraryView {
         widget.bind_property("show-sidebar", &sidebar_btn, "active").bidirectional().sync_create().build();
         {
             let s = settings.clone();
-            widget.connect_show_sidebar_notify(move |w| s.set("library_sidebar", w.shows_sidebar()));
+            widget.connect_show_sidebar_notify(move |w| {
+                if !w.is_collapsed() {
+                    s.set("library_sidebar", w.shows_sidebar());
+                }
+            });
         }
-        widget.bind_property("show-sidebar", &handle, "visible").sync_create().build();
+        let grip = handle.clone();
+        widget.connect_show_sidebar_notify(move |w| grip.set_visible(w.shows_sidebar() && !w.is_collapsed()));
+        handle.set_visible(widget.shows_sidebar());
         let saved = settings.f64("library_sidebar_width");
         if saved > 0.0 {
             widget.set_min_sidebar_width(saved);
@@ -1398,8 +1460,9 @@ impl LibraryView {
             drag.connect_drag_update(move |g, _, _| {
                 // Tutamaç kenarla birlikte kaydığı için konum bölünmüş görünüme göre ölçülür.
                 let (Some(split), Some(h), Some((x, y))) = (split.upgrade(), g.widget(), Some(g.position())) else { return };
+                if split.is_collapsed() { return; }
                 let Some(p) = h.compute_point(&split, &graphene::Point::new(x as f32, y as f32)) else { return };
-                let w = (p.x() as f64).clamp(SIDEBAR_MIN_W, SIDEBAR_MAX_W);
+                let w = (p.x() as f64).clamp(SIDEBAR_MIN_W, SIDEBAR_MAX_W.min((split.width() - 460) as f64).max(SIDEBAR_MIN_W));
                 w2.set(w);
                 split.set_min_sidebar_width(w);
                 split.set_max_sidebar_width(w);
@@ -1421,6 +1484,9 @@ impl LibraryView {
             selected: RefCell::new("folders".into()),
             filter: RefCell::new(String::new()),
             expanded: RefCell::new(HashSet::new()),
+            history: RefCell::new(Vec::new()),
+            back: gio::SimpleAction::new("back", None),
+            navigated: Cell::new(None),
             listbox: listbox.clone(),
             side_scroller: side_scroller.clone(),
             search_bar: search_bar.clone(),
@@ -1432,7 +1498,7 @@ impl LibraryView {
             row_keys: RefCell::new(Vec::new()),
             cards: RefCell::new(Vec::new()),
             visible_docs: RefCell::new(Vec::new()),
-            new_tab_btn,
+            sort_btn,
             last_trashed: RefCell::new(None),
             content: content.clone(),
         });
@@ -1455,6 +1521,9 @@ impl LibraryView {
             let Some(inner) = weak.upgrade() else { return };
             let key = inner.row_keys.borrow().iter().find(|(r, _)| r == row).map(|(_, k)| k.clone());
             if let Some(path) = key.as_deref().and_then(|k| k.strip_prefix(PIN_PREFIX)) {
+                if inner.widget.is_collapsed() {
+                    inner.widget.set_show_sidebar(false);
+                }
                 let pinned = inner.store.pinned();
                 let list = (pinned.len() > 1).then_some(pinned);
                 LibraryView(inner).open_with_list(path, list);
@@ -1466,6 +1535,17 @@ impl LibraryView {
                 glib::idle_add_local_once(move || {
                     if let Some(inner) = weak.upgrade() {
                         LibraryView(inner).rebuild_sidebar();
+                    }
+                });
+            } else if let Some(id) = key.filter(|k| *k == *inner.selected.borrow() && !inner.store.children(Some(k)).is_empty()) {
+                // Seçili klasöre yeniden basmak dalını açar/kapatır (ilk basışta `navigate` açar).
+                if inner.navigated.get().is_some_and(|t| t.elapsed() < DOUBLE_CLICK) {
+                    return;
+                }
+                let weak = Rc::downgrade(&inner);
+                glib::idle_add_local_once(move || {
+                    if let Some(inner) = weak.upgrade() {
+                        LibraryView(inner).toggle_branch(&id);
                     }
                 });
             }
@@ -1512,7 +1592,7 @@ impl LibraryView {
         });
         let weak = Rc::downgrade(&view.0);
         settings.connect_changed(move |key| {
-            if matches!(key, "library_sort" | "library_folder_align" | "library_doc_align") {
+            if key == "library_sort" {
                 if let Some(inner) = weak.upgrade() {
                     LibraryView(inner).refresh();
                 }
@@ -1539,21 +1619,22 @@ impl LibraryView {
         i.content.add_top_bar(&i.search_bar);
     }
 
-    pub fn set_show_new_tab(&self, show: bool) {
-        self.0.new_tab_btn.set_visible(show);
-    }
-
     pub fn widget(&self) -> &adw::OverlaySplitView {
         &self.0.widget
     }
 
-    pub fn nav_state(&self) -> (String, HashSet<String>) {
-        (self.0.selected.borrow().clone(), self.0.expanded.borrow().clone())
+    pub fn nav_state(&self) -> NavState {
+        NavState {
+            selected: self.0.selected.borrow().clone(),
+            expanded: self.0.expanded.borrow().clone(),
+            history: self.0.history.borrow().clone(),
+        }
     }
 
-    pub fn restore_nav_state(&self, selected: String, expanded: HashSet<String>) {
-        *self.0.selected.borrow_mut() = selected;
-        *self.0.expanded.borrow_mut() = expanded;
+    pub fn restore_nav_state(&self, state: NavState) {
+        *self.0.selected.borrow_mut() = state.selected;
+        *self.0.expanded.borrow_mut() = state.expanded;
+        *self.0.history.borrow_mut() = state.history;
         self.rebuild_sidebar();
     }
 
@@ -1605,18 +1686,13 @@ impl LibraryView {
             }
         });
         group.add_action(&sort);
-        // Klasör ve belge ızgaralarının yatay hizası: start | center | end.
-        for (name, key) in [("folder-align", "library_folder_align"), ("doc-align", "library_doc_align")] {
-            let a = gio::SimpleAction::new_stateful(name, Some(glib::VariantTy::STRING), &self.0.settings.str(key).to_variant());
-            let st = self.0.settings.clone();
-            a.connect_change_state(move |a, v| {
-                if let Some(v) = v {
-                    a.set_state(v);
-                    st.set(key, v.get::<String>().unwrap_or_default());
-                }
-            });
-            group.add_action(&a);
-        }
+        let weak = Rc::downgrade(&self.0);
+        self.0.back.connect_activate(move |_, _| {
+            if let Some(inner) = weak.upgrade() {
+                LibraryView(inner).go_back();
+            }
+        });
+        group.add_action(&self.0.back);
         self.0.widget.insert_action_group("lib", Some(&group));
     }
 
@@ -1632,7 +1708,62 @@ impl LibraryView {
         format!("arama çubuğu açık={} odak aramada={:?}", self.0.search_bar.is_search_mode(), focus)
     }
 
+    /// Kenar çubuğunda klasörün dalını açar/kapatır; içerik değişmez.
+    fn toggle_branch(&self, id: &str) {
+        {
+            let mut e = self.0.expanded.borrow_mut();
+            if !e.remove(id) {
+                e.insert(id.to_string());
+            }
+        }
+        self.rebuild_sidebar();
+    }
+
+    /// Geri düğmesinin hedefi: önceki görünüm; geçmiş boşsa üst klasör ya da Ana Menü.
+    fn back_target(&self) -> Option<String> {
+        let sel = self.0.selected.borrow();
+        let store = &self.0.store;
+        let exists = |k: &str| matches!(k, "all" | "recent" | "folders") || store.folder(k).is_some();
+        if let Some(k) = self.0.history.borrow().iter().rev().find(|k| **k != *sel && exists(k)) {
+            return Some(k.clone());
+        }
+        let chain = store.ancestry(&sel);
+        match chain.len() {
+            0 | 1 => (*sel != "folders").then(|| "folders".to_string()),
+            n => Some(chain[n - 2].id.clone()),
+        }
+    }
+
+    pub fn go_back(&self) {
+        let Some(target) = self.back_target() else { return };
+        {
+            // Silinmiş klasörler de hedefle birlikte geçmişten düşer.
+            let mut h = self.0.history.borrow_mut();
+            let at = h.iter().rposition(|k| *k == target).unwrap_or(0);
+            h.truncate(at);
+        }
+        self.show(&target);
+    }
+
     pub fn navigate(&self, key: &str) {
+        {
+            let sel = self.0.selected.borrow();
+            let mut h = self.0.history.borrow_mut();
+            if *sel != key {
+                h.push(sel.clone());
+                if h.len() > HISTORY_LIMIT {
+                    h.remove(0);
+                }
+            }
+        }
+        self.show(key);
+    }
+
+    fn show(&self, key: &str) {
+        self.0.navigated.set(Some(Instant::now()));
+        if self.0.widget.is_collapsed() {
+            self.0.widget.set_show_sidebar(false);
+        }
         *self.0.selected.borrow_mut() = key.to_string();
         // Seçilen klasörün atalarını ağaçta aç.
         if !matches!(key, "all" | "recent" | "folders") {
@@ -1654,7 +1785,7 @@ impl LibraryView {
 
     fn nav_row(icon: &str, icon_classes: &[&str], title: &str, count: Option<usize>, depth: usize, expander: Option<(bool, Box<dyn Fn()>)>) -> gtk::ListBoxRow {
         let bx = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        bx.set_margin_start((depth * 16) as i32);
+        bx.set_margin_start((depth.saturating_sub(1) * 14) as i32);
         match expander {
             Some((open, toggle)) => {
                 let b = gtk::Button::builder().icon_name(if open { "pan-down-symbolic" } else { "pan-end-symbolic" }).valign(gtk::Align::Center).build();
@@ -1663,7 +1794,7 @@ impl LibraryView {
                 b.connect_clicked(move |_| toggle());
                 bx.append(&b);
             }
-            None if depth > 0 => bx.append(&gtk::Box::builder().width_request(24).build()),
+            None if depth > 0 => bx.append(&gtk::Box::builder().width_request(18).build()),
             None => {}
         }
         let img = gtk::Image::from_icon_name(icon);
@@ -1672,8 +1803,8 @@ impl LibraryView {
         }
         bx.append(&img);
         bx.append(&gtk::Label::builder().label(title).xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::End).build());
-        let c = gtk::Label::new(count.map(|c| c.to_string()).as_deref());
-        for cl in ["dim-label", "numeric"] {
+        let c = gtk::Label::new(count.filter(|n| *n > 0).map(|c| c.to_string()).as_deref());
+        for cl in ["nav-count", "numeric"] {
             c.add_css_class(cl);
         }
         bx.append(&c);
@@ -1698,26 +1829,15 @@ impl LibraryView {
             (Self::nav_row("view-grid-symbolic", &[], "Tüm Belgeler", Some(store.paths().len()), 0, None), "all".into()),
             (Self::nav_row("document-open-recent-symbolic", &[], "Son Kullanılanlar", Some(recent_count), 0, None), "recent".into()),
         ];
-        // Sabitlenenler: başlık (seçilmez, tıklanmaz), boşken ipucu satırı ve belgeler.
-        // Kart sürükleyip bırakınca sabitlenir; sabitlenenler sürüklenerek sıralanır.
+        // Boşken de başlığın tamamı bırakma hedefidir.
         let pinned = store.pinned();
-        let plain_row = |text: &str, classes: &[&str], row_class: &str| {
-            let label = gtk::Label::builder().label(text).xalign(0.0).build();
-            for c in classes {
-                label.add_css_class(c);
-            }
-            let row = gtk::ListBoxRow::builder().child(&label).selectable(false).activatable(false).focusable(false).build();
-            row.add_css_class(row_class);
-            row
-        };
-        let title = plain_row("Sabitlenenler", &["caption-heading", "dim-label"], "pinned-title");
+        let title = Self::nav_row("readair-pin", &[], "Sabitlenenler", Some(pinned.len()), 0, None);
+        title.set_selectable(false);
+        title.set_activatable(false);
+        title.set_focusable(false);
+        title.add_css_class("pinned-title");
         self.attach_pin_drop(title.upcast_ref(), None);
         rows.push((title, "pinned-title".into()));
-        if pinned.is_empty() {
-            let hint = plain_row("Belgeyi buraya sürükle", &["dim-label"], "pinned-hint");
-            self.attach_pin_drop(hint.upcast_ref(), None);
-            rows.push((hint, "pinned-hint".into()));
-        }
         for (i, p) in pinned.iter().enumerate() {
             let row = Self::nav_row("x-office-document-symbolic", &[], &display_name(p), None, 0, None);
             row.set_selectable(false);
@@ -1736,17 +1856,23 @@ impl LibraryView {
             rows.push((row, format!("{PIN_PREFIX}{p}")));
         }
         let folders_open = inner.settings.bool("library_folders_open");
+        let folder_count = store.children(None).len();
         let folders_row = Self::nav_row(
-            if folders_open { "pan-down-symbolic" } else { "pan-end-symbolic" },
+            if folder_count == 0 { "folder-symbolic" } else if folders_open { "pan-down-symbolic" } else { "pan-end-symbolic" },
             &[],
             "Klasörler",
-            Some(store.folders().len()),
+            Some(folder_count),
             0,
             None,
         );
         folders_row.set_selectable(false);
         folders_row.add_css_class("folders-toggle");
-        folders_row.set_tooltip_text(Some(if folders_open { "Klasörleri gizle" } else { "Klasörleri göster" }));
+        if folder_count > 0 {
+            folders_row.set_tooltip_text(Some(if folders_open { "Klasörleri gizle" } else { "Klasörleri göster" }));
+        } else {
+            folders_row.set_activatable(false);
+            folders_row.set_focusable(false);
+        }
         self.attach_drop(folders_row.upcast_ref(), None);
         rows.push((folders_row, FOLDERS_TOGGLE.into()));
 
@@ -1761,13 +1887,7 @@ impl LibraryView {
                     let id = f.id.clone();
                     let toggle: Box<dyn Fn()> = Box::new(move || {
                         if let Some(inner) = weak.upgrade() {
-                            {
-                                let mut e = inner.expanded.borrow_mut();
-                                if !e.remove(&id) {
-                                    e.insert(id.clone());
-                                }
-                            }
-                            LibraryView(inner).rebuild_sidebar();
+                            LibraryView(inner).toggle_branch(&id);
                         }
                     });
                     (open, toggle)
@@ -2020,6 +2140,7 @@ impl LibraryView {
         inner.cards.borrow_mut().clear();
         inner.visible_docs.borrow_mut().clear();
         let sel = inner.selected.borrow().clone();
+        inner.back.set_enabled(self.back_target().is_some());
 
         let (title, folders, mut docs): (String, Vec<Folder>, Vec<String>) = match sel.as_str() {
             "all" => ("Tüm Belgeler".into(), Vec::new(), store.paths()),
@@ -2041,22 +2162,42 @@ impl LibraryView {
             self.matches_filter(&display_name(p)) || self.matches_filter(&t)
         });
 
-        // Başlık
-        let hero = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let empty = docs.is_empty() && folders.is_empty();
+        let searching = !inner.filter.borrow().is_empty();
+        inner.sort_btn.set_sensitive(sel != "recent" && docs.len() > 1);
+        let title = if searching { "Arama Sonuçları".to_string() } else { title };
+        let hero = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let heading = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(3).hexpand(true).build();
         hero.add_css_class("library-hero");
-        let t = gtk::Label::new(Some(&title));
+        let t = gtk::Label::builder().label(&title).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
+        t.set_tooltip_text(Some(&title));
         t.add_css_class("hero-title");
-        hero.append(&t);
+        heading.append(&t);
         let mut parts = Vec::new();
         if !folders.is_empty() {
             parts.push(format!("{} klasör", folders.len()));
         }
-        if !docs.is_empty() || parts.is_empty() {
+        if !docs.is_empty() {
             parts.push(format!("{} belge", docs.len()));
         }
-        let sub = gtk::Label::new(Some(&parts.join(", ")));
+        let sub = gtk::Label::builder().label(parts.join("  ·  ")).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build();
         sub.add_css_class("hero-sub");
-        hero.append(&sub);
+        if !empty { heading.append(&sub); }
+        hero.append(&heading);
+        if !empty && !searching && !matches!(sel.as_str(), "all" | "recent") {
+            let create = gtk::Button::builder().icon_name("readair-folder-new").tooltip_text("Yeni Klasör").valign(gtk::Align::Center).action_name("lib.new-folder").build();
+            create.add_css_class("create-folder");
+            hero.append(&create);
+        }
+        if !empty && !searching && sel != "recent" {
+            let content = gtk::Box::new(gtk::Orientation::Horizontal, 7);
+            content.append(&gtk::Image::from_icon_name("readair-plus"));
+            content.append(&gtk::Label::new(Some("Belge Ekle")));
+            let add = gtk::Button::builder().child(&content).valign(gtk::Align::Center).action_name("lib.add").build();
+            add.set_tooltip_text(Some(if self.current_folder().is_some() { "Dosyaları bu klasöre kopyala" } else { "Dosyaları ana klasöre kopyala" }));
+            add.add_css_class("suggested-action");
+            hero.append(&add);
+        }
         inner.page.append(&hero);
 
         // Yol çubuğu (klasör içinde)
@@ -2064,9 +2205,8 @@ impl LibraryView {
             inner.page.append(&self.breadcrumb(&sel));
         }
 
-        // Klasör kutucukları (yeni klasör sağ tık menüsünden açılır).
         if !folders.is_empty() {
-            let flow = Self::flowbox("folder-grid", self.align("library_folder_align"), folders.len());
+            let flow = Self::flowbox("folder-grid", folders.len());
             for f in &folders {
                 let tile = self.folder_tile(f);
                 flow.append(&tile);
@@ -2082,7 +2222,7 @@ impl LibraryView {
         }
 
         // Belgeler, zamana göre gruplu
-        if docs.is_empty() && folders.is_empty() {
+        if empty {
             inner.page.append(&self.empty_state(&sel));
         } else {
             let mode = if sel == "recent" { "recent".to_string() } else { inner.settings.str("library_sort") };
@@ -2122,10 +2262,11 @@ impl LibraryView {
             let mut visible = Vec::new();
             for (_, label, paths) in groups {
                 visible.extend(paths.iter().cloned());
-                let h = gtk::Label::builder().label(&label).xalign(0.0).build();
+                let group = gtk::Box::builder().orientation(gtk::Orientation::Vertical).halign(gtk::Align::Start).build();
+                let h = gtk::Label::builder().label(&label).xalign(0.0).wrap(true).build();
                 h.add_css_class("section-title");
-                inner.page.append(&h);
-                let flow = Self::flowbox("library-grid", self.align("library_doc_align"), paths.len());
+                group.append(&h);
+                let flow = Self::flowbox("library-grid", paths.len());
                 for p in &paths {
                     flow.append(&self.doc_card(p, if mode == "added" { store.num(p, "added") } else { store.activity(p) }));
                 }
@@ -2135,7 +2276,8 @@ impl LibraryView {
                         LibraryView(inner).open(p);
                     }
                 });
-                inner.page.append(&flow);
+                group.append(&flow);
+                inner.page.append(&group);
             }
             *inner.visible_docs.borrow_mut() = visible;
         }
@@ -2155,27 +2297,18 @@ impl LibraryView {
         }
     }
 
-    fn align(&self, key: &str) -> gtk::Align {
-        match self.0.settings.str(key).as_str() {
-            "start" => gtk::Align::Start,
-            "end" => gtk::Align::End,
-            _ => gtk::Align::Center,
-        }
-    }
-
-    /// Kutucuk ızgarası. `halign`: az öğe varken satırın sola/ortaya/sağa yaslanması
-    /// (satır dolunca ızgara tüm genişliği kullanır). Satır başına en çok `count` öğe: ızgaranın
-    /// doğal genişliği öğe sayısı kadar olsun, yoksa hep tüm genişliği kaplayıp sola yaslanıyor.
-    fn flowbox(class: &str, halign: gtk::Align, count: usize) -> gtk::FlowBox {
+    /// Sola yaslı kutucuk ızgarası. Satır başına en çok `count` öğe: ızgaranın doğal genişliği
+    /// öğe sayısı kadar olsun, az öğe satıra yayılmasın.
+    fn flowbox(class: &str, count: usize) -> gtk::FlowBox {
         let flow = gtk::FlowBox::builder()
-            .halign(halign)
+            .halign(gtk::Align::Start)
             .selection_mode(gtk::SelectionMode::None)
             .activate_on_single_click(true)
             .homogeneous(true)
-            .column_spacing(14)
-            .row_spacing(18)
+            .column_spacing(GRID_GAP as u32)
+            .row_spacing(if class == "folder-grid" { 4 } else { 14 })
             .min_children_per_line(1)
-            .max_children_per_line(count.clamp(1, 14) as u32)
+            .max_children_per_line(count.clamp(1, MAX_COLS as usize) as u32)
             .valign(gtk::Align::Start)
             .vexpand(false)
             .build();
@@ -2186,14 +2319,25 @@ impl LibraryView {
     fn breadcrumb(&self, id: &str) -> gtk::Widget {
         let bar = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         bar.add_css_class("breadcrumb");
-        bar.set_halign(gtk::Align::Fill);
+        bar.set_halign(gtk::Align::Start);
         let home = gtk::Button::builder().icon_name("go-home-symbolic").tooltip_text("Ana Menü").action_name("lib.open-folder").action_target(&"folders".to_variant()).build();
         home.add_css_class("flat");
         self.attach_drop(home.upcast_ref(), None);
         bar.append(&home);
         let chain = self.0.store.ancestry(id);
         let last = chain.len().saturating_sub(1);
-        for (i, f) in chain.iter().enumerate() {
+        // Derin dizinlerde dar pencerede de son klasör ve üstü erişilebilir.
+        if chain.len() > 2 {
+            let parents = gio::Menu::new();
+            for f in &chain[..chain.len() - 2] {
+                let target = f.id.to_variant().print(true);
+                parents.append(Some(&f.name), Some(&format!("lib.open-folder({target})")));
+            }
+            let more = gtk::MenuButton::builder().label("…").tooltip_text("Üst klasörler").menu_model(&parents).build();
+            more.add_css_class("flat");
+            bar.append(&more);
+        }
+        for (i, f) in chain.iter().enumerate().skip(chain.len().saturating_sub(2)) {
             let sep = gtk::Image::from_icon_name("pan-end-symbolic");
             sep.add_css_class("crumb-sep");
             bar.append(&sep);
@@ -2202,13 +2346,14 @@ impl LibraryView {
             icon.add_css_class("folder-icon");
             icon.add_css_class(&format!("c-{}", f.color));
             content.append(&icon);
-            let label = gtk::Label::new(Some(&f.name));
+            let label = gtk::Label::builder().label(&f.name).ellipsize(gtk::pango::EllipsizeMode::End).build();
             if i == last {
                 label.add_css_class("heading");
             }
             content.append(&label);
             let b = gtk::Button::builder().child(&content).action_name("lib.open-folder").action_target(&f.id.to_variant()).build();
             b.add_css_class("flat");
+            b.set_tooltip_text(Some(&f.name));
             if i != last {
                 self.attach_drop(b.upcast_ref(), Some(f.id.clone()));
             }
@@ -2217,34 +2362,34 @@ impl LibraryView {
         bar.upcast()
     }
 
-    /// Samsung Notes tarzı renkli klasör kutucuğu.
     fn folder_tile(&self, f: &Folder) -> gtk::Widget {
-        let base = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let band = gtk::Box::builder().vexpand(true).build();
-        band.add_css_class("folder-band");
-        base.append(&band);
+        // Renk klasör simgesinde kalır, ad her palette aynı kontrastla okunur.
+        let base = gtk::Box::builder().width_request(32).height_request(27).build();
+        let icon = gtk::Overlay::builder().child(&base).valign(gtk::Align::Center).build();
+        let tab = gtk::Box::builder().margin_end(17).build();
+        tab.add_css_class("folder-back");
+        icon.add_overlay(&tab);
+        let back = gtk::Box::builder().margin_top(4).build();
+        back.add_css_class("folder-back");
+        icon.add_overlay(&back);
+        let paper = gtk::Box::builder().margin_start(3).margin_end(3).margin_top(7).build();
+        paper.add_css_class("folder-paper");
+        icon.add_overlay(&paper);
+        let front = gtk::Box::builder().margin_top(10).build();
+        front.add_css_class("folder-front");
+        icon.add_overlay(&front);
 
-        let papers = gtk::Overlay::builder().halign(gtk::Align::Center).valign(gtk::Align::Start).margin_top(9).build();
-        let back = gtk::Box::builder().width_request(52).height_request(40).margin_start(10).build();
-        back.add_css_class("folder-paper");
-        back.add_css_class("back");
-        let front = gtk::Box::builder().width_request(52).height_request(40).halign(gtk::Align::Start).valign(gtk::Align::Start).margin_top(4).build();
-        front.add_css_class("folder-paper");
-        papers.set_child(Some(&back));
-        papers.add_overlay(&front);
-
-        let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).valign(gtk::Align::End).height_request(58).build();
-        body.add_css_class("folder-body");
-        let count = gtk::Label::builder().label(self.0.store.item_count(&f.id).to_string()).xalign(0.0).build();
-        count.add_css_class("folder-count");
-        let name = gtk::Label::builder().label(&f.name).xalign(0.0).vexpand(true).valign(gtk::Align::End).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(1).hexpand(true).build();
+        let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(3).valign(gtk::Align::Center).hexpand(true).build();
+        let name = gtk::Label::builder().label(&f.name).xalign(0.0).wrap(true).lines(2)
+            .wrap_mode(gtk::pango::WrapMode::WordChar).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(1).build();
         name.add_css_class("folder-name");
-        body.append(&count);
+        let count = gtk::Label::builder().label(format!("{} öğe", self.0.store.item_count(&f.id))).xalign(0.0).build();
+        count.add_css_class("folder-count");
         body.append(&name);
-
-        let tile = gtk::Overlay::builder().child(&base).overflow(gtk::Overflow::Hidden).width_request(118).height_request(96).halign(gtk::Align::Center).build();
-        tile.add_overlay(&papers);
-        tile.add_overlay(&body);
+        body.append(&count);
+        let tile = gtk::Box::builder().spacing(10).width_request(CARD_W).height_request(78).halign(gtk::Align::Center).build();
+        tile.append(&icon);
+        tile.append(&body);
         tile.add_css_class("folder-tile");
         tile.add_css_class(&format!("folder-c-{}", f.color));
         tile.set_tooltip_text(Some(&f.name));
@@ -2267,6 +2412,7 @@ impl LibraryView {
         let item = self.0.store.item(path).unwrap_or_default();
         let pages = item.get("pages").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
         // Okuyucudaki ilerleme çubuğuyla aynı değer; eski kayıtlarda sayfa konumundan tahmin edilir.
+        let missing = !Path::new(path).exists();
         let progress = self.0.settings.file_state(path).and_then(|s| {
             let p = match s.get("progress").and_then(|v| v.as_f64()) {
                 Some(p) => p.clamp(0.0, 1.0),
@@ -2279,7 +2425,7 @@ impl LibraryView {
                     if pages > 1 && page + 1 >= pages { 1.0 } else { (page as f64 + frac) / pages as f64 }
                 }
             };
-            (p >= 0.01).then_some(p)
+            (!missing && p >= 0.01).then_some(p)
         });
 
         let root = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).width_request(CARD_W).halign(gtk::Align::Center).valign(gtk::Align::Start).build();
@@ -2302,19 +2448,6 @@ impl LibraryView {
             bar.add_css_class("book-progress");
             cover.add_overlay(&bar);
         }
-        let missing = !Path::new(path).exists();
-        let page_badge = gtk::Label::builder()
-            .halign(gtk::Align::End)
-            .valign(gtk::Align::Start)
-            .can_target(false)
-            .visible(pages > 0 && !missing)
-            .build();
-        page_badge.add_css_class("page-count-badge");
-        page_badge.add_css_class("numeric");
-        if pages > 0 {
-            page_badge.set_label(&format!("{pages} s."));
-        }
-        cover.add_overlay(&page_badge);
         if missing {
             root.add_css_class("missing");
             let badge = gtk::Image::builder().icon_name("dialog-warning-symbolic").halign(gtk::Align::End).valign(gtk::Align::Start).build();
@@ -2324,7 +2457,7 @@ impl LibraryView {
         root.append(&cover);
         let title = gtk::Label::builder()
             .label(display_name(path))
-            .justify(gtk::Justification::Center)
+            .xalign(0.0)
             .wrap(true)
             .wrap_mode(gtk::pango::WrapMode::WordChar)
             .lines(2)
@@ -2334,18 +2467,29 @@ impl LibraryView {
             .build();
         title.add_css_class("doc-title");
         root.append(&title);
+        let meta = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+        meta.add_css_class("doc-date");
         let sub = if missing {
             "Dosya bulunamadı".to_string()
+        } else if progress.is_some() {
+            ext.clone()
         } else {
-            match progress {
-                Some(p) => format!("{} · %{}", short_date(ts), (p * 100.0).round()),
-                None => short_date(ts),
-            }
+            format!("{ext}  ·  {}", short_date(ts))
         };
-        let date = gtk::Label::builder().label(&sub).justify(gtk::Justification::Center).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(1).width_request(CARD_W).build();
-        date.add_css_class("doc-date");
-        date.add_css_class("numeric");
-        root.append(&date);
+        let date = gtk::Label::builder().label(&sub).xalign(0.0).hexpand(progress.is_none())
+            .ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(if progress.is_none() { 1 } else { 9 }).build();
+        meta.append(&date);
+        let page_badge = gtk::Label::builder().visible(pages > 0 && !missing).build();
+        page_badge.add_css_class("numeric");
+        page_badge.set_label(&format!("{pages} s."));
+        if let Some(p) = progress {
+            meta.append(&gtk::Label::new(Some("·")));
+            let percent = gtk::Label::builder().label(format!("%{}", (p * 100.0).round())).xalign(0.0).hexpand(true).build();
+            percent.add_css_class("doc-percent");
+            meta.append(&percent);
+        }
+        meta.append(&page_badge);
+        root.append(&meta);
         let meta_title = item.get("title").and_then(|v| v.as_str()).unwrap_or("");
         let tip = match (meta_title.is_empty(), pages > 0) {
             (true, false) => path.to_string(),
@@ -2353,7 +2497,7 @@ impl LibraryView {
             (false, false) => format!("{meta_title}\n{path}"),
             (false, true) => format!("{meta_title} · {pages} sayfa\n{path}"),
         };
-        root.set_tooltip_text(Some(&tip));
+        root.set_tooltip_text(Some(&format!("{tip}\n{}", short_date(ts))));
 
         let click = gtk::GestureClick::builder().button(gdk::BUTTON_SECONDARY).build();
         let weak = Rc::downgrade(&self.0);
@@ -2388,31 +2532,49 @@ impl LibraryView {
     }
 
     fn empty_state(&self, sel: &str) -> gtk::Widget {
-        let (icon, title, desc, button) = if !self.0.filter.borrow().is_empty() {
-            ("system-search-symbolic", "Sonuç yok", "Başka bir arama dene.", false)
+        let searching = !self.0.filter.borrow().is_empty();
+        let (icon, title, desc, button) = if searching {
+            ("system-search-symbolic", "Sonuç bulunamadı", "Farklı bir adla ara.", false)
         } else {
             match sel {
-                "recent" => ("document-open-recent-symbolic", "Henüz bir şey okumadın", "Açtığın belgeler burada görünür.", false),
+                "recent" => ("document-open-recent-symbolic", "Henüz bir şey okumadın", "Kitaplıktan açtığın belgeler burada görünür.", false),
                 "all" | "folders" => (
                     crate::APP_ID,
                     "Kitaplığın boş",
-                    "PDF, EPUB, Markdown ya da DOCX eklemek için düğmeye tıkla ya da dosyaları buraya sürükle.",
+                    "Belgelerini buraya sürükle veya eklemek istediğin dosyaları seç.",
                     true,
                 ),
                 _ => (
                     "folder-symbolic",
                     "Bu klasör boş",
-                    "Kartları soldaki klasöre sürükleyerek ya da sağ tık menüsündeki “Klasöre Taşı” ile buraya ekleyebilirsin.",
+                    "Dosyaları buraya sürükle veya kitaplıktan bu klasöre taşı.",
                     true,
                 ),
             }
         };
         let page = adw::StatusPage::builder().icon_name(icon).title(title).description(desc).vexpand(true).build();
-        if button {
+        page.add_css_class("library-empty");
+        if searching {
+            let clear = gtk::Button::builder().label("Aramayı Temizle").halign(gtk::Align::Center).build();
+            let weak = Rc::downgrade(&self.0);
+            clear.connect_clicked(move |_| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.search_entry.set_text("");
+                    inner.search_entry.grab_focus();
+                }
+            });
+            page.set_child(Some(&clear));
+        } else if button {
             let b = gtk::Button::builder().label("Belge Ekle").halign(gtk::Align::Center).action_name("lib.add").build();
-            b.add_css_class("pill");
+            b.set_tooltip_text(Some("Seçtiğin dosyalar kitaplığa kopyalanır"));
             b.add_css_class("suggested-action");
-            page.set_child(Some(&b));
+            let actions = gtk::Box::builder().spacing(10).halign(gtk::Align::Center).build();
+            if sel != "all" {
+                let folder = gtk::Button::builder().label("Yeni Klasör").action_name("lib.new-folder").build();
+                actions.append(&folder);
+            }
+            actions.append(&b);
+            page.set_child(Some(&actions));
         }
         page.upcast()
     }
@@ -2446,7 +2608,10 @@ impl LibraryView {
         pop.set_parent(widget);
         pop.set_has_arrow(false);
         pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        pop.connect_closed(|p| {
+        let target = widget.downgrade();
+        widget.add_css_class("menu-open");
+        pop.connect_closed(move |p| {
+            if let Some(w) = target.upgrade() { w.remove_css_class("menu-open"); }
             let p = p.clone();
             glib::idle_add_local_once(move || p.unparent());
         });
@@ -2655,7 +2820,7 @@ impl LibraryView {
         edit.append(Some("Renk…"), Some(&format!("lib.color-folder({v})")));
         menu.append_section(None, &edit);
         let danger = gio::Menu::new();
-        danger.append(Some("Klasörü Sil"), Some(&format!("lib.delete-folder({v})")));
+        danger.append_destructive("Klasörü Çöpe Taşı", &format!("lib.delete-folder({v})"));
         menu.append_section(None, &danger);
         self.popup(&menu, widget, x, y);
     }
@@ -2692,8 +2857,10 @@ impl LibraryView {
         menu.append_submenu(Some(if own { "Klasöre Taşı" } else { "Klasöre Ekle" }), &mv);
         let section = gio::Menu::new();
         section.append(Some("Dosya Konumunu Aç"), Some(&format!("lib.reveal({})", v(path))));
-        section.append(Some(if own { "Çöpe Taşı" } else { "Kitaplıktan Kaldır" }), Some(&format!("lib.remove({})", v(path))));
         menu.append_section(None, &section);
+        let danger = gio::Menu::new();
+        danger.append_destructive(if own { "Çöpe Taşı" } else { "Kitaplıktan Kaldır" }, &format!("lib.remove({})", v(path)));
+        menu.append_section(None, &danger);
         self.popup(&menu, widget, x, y);
     }
 
@@ -2978,6 +3145,20 @@ mod tests {
             listeners: Vec::new(),
             rename_listeners: Vec::new(),
         })))
+    }
+
+    #[test]
+    fn grid_keeps_whole_columns_and_allows_a_narrow_window() {
+        assert_eq!(shelf_width(880), 874);
+        assert_eq!(shelf_width(-1), -1);
+        assert_eq!(shelf_width(340), 340);
+        assert_eq!(shelf_width(517), 340);
+        assert_eq!(shelf_width(518), 518);
+        assert_eq!(shelf_width(5000), MAX_COLS * CELL_W + (MAX_COLS - 1) * GRID_GAP);
+        for w in 340..4096 {
+            assert!(shelf_width(w) <= w);
+            assert_eq!((shelf_width(w) + GRID_GAP) % (CELL_W + GRID_GAP), 0);
+        }
     }
 
     #[test]

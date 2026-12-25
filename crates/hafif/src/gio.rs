@@ -35,6 +35,7 @@ pub(crate) struct Item {
     pub target: Option<Variant>,
     pub accel: Option<String>,
     pub custom: Option<String>,
+    pub destructive: bool,
     pub section: Option<Menu>,
     pub submenu: Option<Menu>,
 }
@@ -72,6 +73,11 @@ impl Menu {
     }
     pub fn append(&self, label: Option<&str>, detailed: Option<&str>) {
         self.append_item(&MenuItem::new(label, detailed));
+    }
+    pub fn append_destructive(&self, label: &str, action: &str) {
+        let item = MenuItem::new(Some(label), Some(action));
+        item.0.borrow_mut().destructive = true;
+        self.append_item(&item);
     }
     pub fn append_item(&self, i: &MenuItem) {
         self.0.borrow_mut().push(i.0.borrow().clone());

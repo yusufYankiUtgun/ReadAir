@@ -33,6 +33,9 @@ done
 
 mkdir -p "$APPS" "$ICONS/scalable/apps" "$ICONS/symbolic/apps"
 sed "s#@EXEC@#$BIN/readair#" "$DESKTOP_IN" > "$APPS/com.yanki.ReadAir.desktop"
+for size in 16x16 24x24 32x32; do
+    install -Dm644 "$ROOT/data/icons/hicolor/$size/apps/com.yanki.ReadAir.png" "$ICONS/$size/apps/com.yanki.ReadAir.png"
+done
 cp "$ROOT/data/icons/hicolor/scalable/apps/com.yanki.ReadAir.svg" "$ICONS/scalable/apps/"
 cp "$ROOT/data/icons/hicolor/symbolic/apps/readair-page-theme-symbolic.svg" "$ICONS/symbolic/apps/"
 update-desktop-database "$APPS" 2>/dev/null || true

@@ -1325,13 +1325,35 @@ impl PdfView {
             s.pop();
         }
 
+        let dark = crate::themes::luminance([st.page_bg.red(), st.page_bg.green(), st.page_bg.blue()]) < 0.5;
+        let ink = if dark { rgba(1.0, 0.81, 0.36, 1.0) } else { rgba(0.68, 0.31, 0.0, 1.0) };
+        // Sayfanın kendisi bir fotoğraf veya renkli bir kapak olabilir.
+        let outline = if dark { rgba(0.10, 0.08, 0.04, 1.0) } else { rgba(1.0, 0.97, 0.88, 1.0) };
+        // Küçültülen sayfada komşu sözcüğün harflerine taşma.
+        let stroke = (st.zoom / PT_TO_PX * 2.0).round().clamp(1.0, 2.0) as f32;
         let hit_current = st.cur_hit.and_then(|c| st.hit_order.get(c).copied());
         for (i, r) in &rects {
             if let Some(hits) = st.hits.get(i) {
                 for (j, hr) in hits.iter().enumerate() {
                     let cur = hit_current == Some((*i, j));
-                    let color = if cur { rgba(1.0, 0.47, 0.0, 0.58) } else { rgba(1.0, 0.78, 0.0, 0.38) };
-                    Self::fill_round(s, &Self::to_widget(&st, *i, *hr, r, 1.5), &color);
+                    // Harflerin üstüne renk bindirme. Diğer sonuçların altını çiz,
+                    // seçili sonucu renk dışında biçimle de ayır.
+                    let hit = Self::to_widget(&st, *i, *hr, r, 0.0);
+                    if hit.y() > h as f32 || hit.y() + hit.height() < 0.0 { continue; }
+                    if cur {
+                        // Dikey payı daraltmadan kenarları piksele oturt.
+                        let pad = stroke - 1.0;
+                        let x = hit.x().round() - pad;
+                        let y = (hit.y() - 1.5).floor();
+                        let right = (hit.x() + hit.width()).round() + pad;
+                        let bottom = (hit.y() + hit.height() + 1.5).ceil();
+                        let edge = rounded(&graphene::Rect::new(x, y, right - x, bottom - y), 2.0);
+                        s.append_outset_shadow(&edge, &outline, 0.0, 0.0, stroke + 1.0, 0.0);
+                        s.append_outset_shadow(&edge, &ink, 0.0, 0.0, stroke, 0.0);
+                    } else {
+                        let line = graphene::Rect::new(hit.x(), (hit.y() + hit.height()).round(), hit.width(), stroke);
+                        s.append_color(&ink, &line);
+                    }
                 }
             }
             if let Some(sr) = st.sel_rects.get(i) {

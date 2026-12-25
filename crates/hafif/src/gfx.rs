@@ -392,6 +392,13 @@ pub enum Pixels {
     /// Ön çarpılmış BGRA.
     Argb(Vec<u32>),
 }
+/// Çizerin ön çarpılmış ARGB pikselini düz RGBA bileşenlerine dönüştürür.
+pub(crate) fn straight_rgba(p: u32) -> [u8; 4] {
+    let a = p >> 24;
+    let u = |v: u32| if a == 0 { 0 } else { ((v * 255 + a / 2) / a).min(255) as u8 };
+    [u(p >> 16 & 255), u(p >> 8 & 255), u(p & 255), a as u8]
+}
+
 pub struct TextureData {
     pub w: i32,
     pub h: i32,
@@ -539,9 +546,7 @@ impl Texture {
         for y in 0..h {
             self.row(y, 0, w, &mut line);
             for p in &line {
-                let a = p >> 24;
-                let u = |v: u32| if a == 0 { 0 } else { ((v * 255 + a / 2) / a).min(255) as u8 };
-                out.extend_from_slice(&[u(p >> 16 & 255), u(p >> 8 & 255), u(p & 255), a as u8]);
+                out.extend_from_slice(&straight_rgba(*p));
             }
         }
         wr.write_image_data(&out).map_err(|x| e(&x))

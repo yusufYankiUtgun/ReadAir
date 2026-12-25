@@ -158,7 +158,19 @@ pub struct HeaderData {
     custom: Cell<bool>,
 }
 widget_class!(HeaderBar, HeaderData, Widget);
+connect_notify!(HeaderBar { connect_narrow_notify => "narrow"; });
 impl Imp for HeaderData {
+    fn allocate(&self, w: &Widget, width: i32, height: i32) {
+        // Motor geçişi sağ grupta dururken bile iki yanın düğmeleri üst üste binmesin.
+        let narrow = width < 500;
+        if w.has_css_class("narrow") != narrow {
+            w.toggle_class("narrow", narrow);
+            w.notify("narrow");
+        }
+        for k in w.kids() {
+            k.allocate(0, 0, width, height);
+        }
+    }
     fn mapped(&self, w: &Widget, on: bool) {
         if on && !self.custom.get() {
             // Başlık verilmediyse diyaloğun ya da pencerenin adı.
@@ -193,6 +205,9 @@ impl HeaderBar {
     }
     pub fn builder() -> Builder<HeaderBar> {
         Builder(HeaderBar::new())
+    }
+    pub fn is_narrow(&self) -> bool {
+        self.has_css_class("narrow")
     }
     pub fn pack_start(&self, c: &impl Class) {
         self.d().start.append(c);
@@ -366,7 +381,21 @@ impl ToolbarView {
 
 // ---------------------------------------------------------------- OverlaySplitView
 
+/// Dar pencerede içeriğin üstüne açılan panelin dışına tıklayarak kapat.
+struct Scrim;
+impl Imp for Scrim {
+    fn press(&self, w: &Widget, _event: &Press) -> bool {
+        if let Some(split) = w.ancestor_of::<OverlaySplitView>() {
+            split.set_show_sidebar(false);
+        }
+        true
+    }
+}
+
 pub struct SplitData {
+    scrim: Widget,
+    collapsed: Cell<bool>,
+    wide_open: Cell<bool>,
     side: RefCell<Option<Widget>>,
     content: RefCell<Option<Widget>>,
     min: Cell<f64>,
@@ -389,15 +418,32 @@ impl Imp for SplitData {
         let m: Vec<(i32, i32)> = w.kids().iter().map(|k| k.measure(o, -1)).collect();
         if o == Horizontal { m.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1)) } else { m.iter().fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1))) }
     }
-    fn allocate(&self, _w: &Widget, width: i32, height: i32) {
-        let sw = self.width(width);
+    fn allocate(&self, w: &Widget, width: i32, height: i32) {
+        // Çok geniş bir kayıtlı panel, dar pencerede kapatma alanını örtmesin.
+        let sw = self.width(width).min((width - 64).max(0));
+        let collapsed = width - sw < 460;
+        if self.collapsed.replace(collapsed) != collapsed {
+            if collapsed {
+                self.wide_open.set(self.on.get());
+            }
+            let open = !collapsed && self.wide_open.get();
+            self.shown.set(open as i32 as f32);
+            // Panel açık kalsa bile dar görünümden çıkınca genişlik tutamacı geri gelir.
+            self.on.set(open);
+            w.notify("show-sidebar");
+        }
         let p = (sw as f32 * self.shown.pos()).round() as i32;
+        self.scrim.set_child_visible(collapsed && p > 0);
+        if collapsed && p > 0 {
+            self.scrim.allocate(0, 0, width, height);
+        }
         if let Some(s) = self.side.borrow().as_ref() {
             s.set_child_visible(p > 0);
             s.allocate(p - sw, 0, sw, height);
         }
         if let Some(c) = self.content.borrow().as_ref() {
-            c.allocate(p, 0, width - p, height);
+            let offset = if collapsed { 0 } else { p };
+            c.allocate(offset, 0, width - offset, height);
         }
     }
     fn mapped(&self, w: &Widget, on: bool) {
@@ -414,7 +460,12 @@ impl Imp for SplitData {
 }
 impl OverlaySplitView {
     pub fn builder() -> Builder<OverlaySplitView> {
+        let scrim = Widget::part_with("dimming", Box::new(Scrim));
+        scrim.set_child_visible(false);
         let d = SplitData {
+            scrim: scrim.clone(),
+            collapsed: Cell::new(false),
+            wide_open: Cell::new(true),
             side: RefCell::new(None),
             content: RefCell::new(None),
             min: Cell::new(180.0),
@@ -426,6 +477,7 @@ impl OverlaySplitView {
         d.shown.set(1.0);
         let w = Widget::create(&["OverlaySplitView", "Widget"], "overlay-split-view", Box::new(d), vec![]);
         w.set_overflow(Overflow::Hidden);
+        w.add(&scrim);
         Builder(OverlaySplitView::from_widget(w))
     }
     pub fn shows_sidebar(&self) -> bool {
@@ -439,7 +491,7 @@ impl OverlaySplitView {
         self.notify("show-sidebar");
     }
     pub fn is_collapsed(&self) -> bool {
-        false
+        self.d().collapsed.get()
     }
     pub fn set_min_sidebar_width(&self, v: f64) {
         self.d().min.set(v);
@@ -463,7 +515,8 @@ impl OverlaySplitView {
         p.add(c);
         let slot = if side { &self.d().side } else { &self.d().content };
         *slot.borrow_mut() = Some(p.clone());
-        self.add(&p);
+        // Çizim ve isabet sırası: içerik, karartma, kenar çubuğu.
+        self.insert_kid(&p, (!side).then_some(0));
     }
 }
 impl Builder<OverlaySplitView> {
@@ -491,6 +544,33 @@ impl Builder<OverlaySplitView> {
         self.0.d().on.set(on);
         self.0.d().shown.set(on as i32 as f32);
         self
+    }
+}
+
+#[test]
+fn sidebar_drawer_preserves_wide_layout() {
+    for wide_open in [true, false] {
+        let split = OverlaySplitView::builder()
+            .sidebar(&Widget::part("widget"))
+            .content(&Widget::part("widget"))
+            .min_sidebar_width(220.0)
+            .max_sidebar_width(220.0)
+            .show_sidebar(wide_open)
+            .build();
+        let content = split.d().content.borrow().as_ref().unwrap().clone();
+        split.allocate(0, 0, 1000, 720);
+        let wide_width = if wide_open { 780 } else { 1000 };
+        assert_eq!(content.width(), wide_width);
+        split.allocate(0, 0, 360, 570);
+        assert!(split.is_collapsed() && !split.shows_sidebar());
+        split.set_show_sidebar(true);
+        split.allocate(0, 0, 360, 570);
+        assert!(split.d().scrim.child_visible());
+        assert_eq!(content.width(), 360);
+        split.allocate(0, 0, 1000, 720);
+        assert!(!split.is_collapsed() && !split.d().scrim.child_visible());
+        assert_eq!(split.shows_sidebar(), wide_open);
+        assert_eq!(content.width(), wide_width);
     }
 }
 

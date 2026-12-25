@@ -345,7 +345,7 @@ impl ScrolledData {
             u.allocate(0, 0, width, 5.min(height));
         }
         // İçerik kaydırılabilir olunca çubuk kendini bir kez gösterir.
-        if fresh {
+        if fresh || w.has_css_class("persistent-scrollbars") {
             ScrolledWindow::from_widget(w.clone()).flash();
         }
     }
@@ -465,6 +465,10 @@ impl ScrolledWindow {
         }
         if let Some(i) = d.hide.borrow_mut().take() {
             i.remove();
+        }
+        // Kısa menülerde alttaki eylemler, fare kıpırdamadan da keşfedilebilsin.
+        if self.has_css_class("persistent-scrollbars") {
+            return;
         }
         let w = self.downgrade();
         *d.hide.borrow_mut() = Some(glib::timeout_add_local_once(Duration::from_millis(2000), move || {

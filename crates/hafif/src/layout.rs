@@ -174,6 +174,23 @@ impl Builder<Box> {
 /// Başlangıç, orta ve son çocuk; orta olabildiğince tam ortada durur.
 pub(crate) struct Center;
 impl Center {
+    /// Belge adı ve varsa motor / imza, düğmeler arasında okunamayacak
+    /// kadar az yer kaldığında ikinci satıra iner.
+    fn second_row(w: &Widget, width: i32) -> Option<i32> {
+        if width < 0 { return None; }
+        let children = w.kids();
+        let middle = children.get(1)?;
+        let heading = middle.first_child()?;
+        if !heading.has_css_class("document-heading") { return None; }
+        let sizes = Self::m(w);
+        let available = width - sizes[0].0 - sizes[2].0;
+        if available >= sizes[1].0 + 115 { return None; }
+        if heading.first_child()?.has_css_class("searching") && heading.kids().iter().skip(1).all(|k| !k.is_visible()) {
+            return Some(0);
+        }
+        Some(middle.measure(Vertical, width).1.max(26) + 4)
+    }
+
     fn m(w: &Widget) -> [(i32, i32); 3] {
         let k = w.kids();
         [0, 1, 2].map(|i| k.get(i).map_or((0, 0), |k| k.measure(Horizontal, -1)))
@@ -182,7 +199,11 @@ impl Center {
 impl Imp for Center {
     fn measure(&self, w: &Widget, o: Orientation, for_size: i32) -> (i32, i32) {
         if o == Vertical {
-            return bin_measure(w, o, -1.max(for_size.min(-1)));
+            if let Some(extra) = Self::second_row(w, for_size) {
+                let h = w.kids().iter().step_by(2).map(|k| k.measure(Vertical, -1).1).max().unwrap_or(0) + extra;
+                return (h, h);
+            }
+            return bin_measure(w, o, -1);
         }
         let m = Self::m(w);
         (m.iter().map(|m| m.0).sum(), m.iter().map(|m| m.1).sum())
@@ -190,6 +211,18 @@ impl Imp for Center {
     fn allocate(&self, w: &Widget, width: i32, height: i32) {
         let k = w.kids();
         let m = Self::m(w);
+        let extra = Self::second_row(w, width);
+        if let Some(middle) = k.get(1) {
+            middle.set_child_visible(extra != Some(0));
+        }
+        if let Some(extra) = extra {
+            let h = (height - extra).max(0);
+            k[0].allocate(0, 0, m[0].1, h);
+            k[2].allocate(width - m[2].1, 0, m[2].1, h);
+            let mid = m[1].1.min(width);
+            if extra > 0 { k[1].allocate((width - mid) / 2, h + 4, mid, extra - 4); }
+            return;
+        }
         let s = distribute(width, &m, &[false; 3]);
         let mid = k.get(1).is_some_and(|k| k.expands(Horizontal));
         let mw = if mid {

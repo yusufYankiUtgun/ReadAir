@@ -99,6 +99,9 @@ impl Window {
         let class = format!("{id}\0{id}\0");
         x.prop8(s.win, u32::from(AtomEnum::WM_CLASS), AtomEnum::STRING, class.as_bytes());
         x.prop8(s.win, a._GTK_APPLICATION_ID, a.UTF8_STRING, id.as_bytes());
+        if let Some(icon) = crate::icons::window_icon() {
+            x.prop32(s.win, a._NET_WM_ICON, AtomEnum::CARDINAL, &icon);
+        }
         x.prop32(s.win, a.WM_PROTOCOLS, AtomEnum::ATOM, &[a.WM_DELETE_WINDOW, a._NET_WM_PING, a._NET_WM_SYNC_REQUEST]);
         x.prop32(s.win, a._NET_WM_WINDOW_TYPE, AtomEnum::ATOM, &[a._NET_WM_WINDOW_TYPE_NORMAL]);
         x.prop32(s.win, a._NET_WM_PID, AtomEnum::CARDINAL, &[std::process::id()]);

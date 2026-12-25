@@ -1,7 +1,7 @@
 //! Ana pencere: kitaplık + okuyucu.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
@@ -12,7 +12,7 @@ use gtk::{gdk, gio, glib};
 use crate::doc::{DocInfo, DocxEngine, Layout};
 use crate::esign_popover::Badge;
 use crate::export::ExportTheme;
-use crate::library::{display_name, LibraryStore, LibraryView};
+use crate::library::{display_name, LibraryStore, LibraryView, NavState};
 use crate::render::{Cmd, Msg, Renderer};
 use crate::settings::Settings;
 use crate::sidebar::Sidebar;
@@ -56,7 +56,7 @@ pub struct WindowInner {
     /// Kitaplık görünümü kuruluysa onun sekme çubuğu.
     lib_tab_bar: RefCell<Option<adw::TabBar>>,
     /// Kitaplık bellekten bırakıldığında korunan gezinme durumu (seçili görünüm, açık klasörler).
-    lib_state: RefCell<(String, HashSet<String>)>,
+    lib_state: RefCell<NavState>,
     settings: Settings,
     library: LibraryStore,
     renderer: Rc<Renderer>,
@@ -101,7 +101,6 @@ pub struct WindowInner {
     next_doc_btn: gtk::Button,
     has_prev_doc: Cell<bool>,
     has_next_doc: Cell<bool>,
-    reader_new_tab_btn: gtk::Button,
     title: adw::WindowTitle,
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
@@ -123,21 +122,17 @@ pub struct WindowInner {
 #[derive(Clone)]
 pub struct Window(pub Rc<WindowInner>);
 
-/// Arayüz teması seçici (Sistem / Açık / Koyu), GNOME Metin Düzenleyici tarzı.
+/// Sayfa temasından bağımsız, seçili değeri gösteren arayüz tercihleri.
 fn style_selector() -> gtk::Box {
-    let bx = gtk::Box::builder().halign(gtk::Align::Center).spacing(18).build();
+    let bx = gtk::Box::builder().homogeneous(true).spacing(3).build();
     bx.add_css_class("style-selector");
-    let mut group: Option<gtk::CheckButton> = None;
-    for (value, tip) in [("system", "Sistemi izle"), ("light", "Açık arayüz"), ("dark", "Koyu arayüz")] {
-        let b = gtk::CheckButton::builder().tooltip_text(tip).focus_on_click(false).build();
-        b.add_css_class(value);
-        b.set_action_name(Some("app.ui-style"));
-        b.set_action_target_value(Some(&value.to_variant()));
-        if let Some(g) = &group {
-            b.set_group(Some(g));
-        } else {
-            group = Some(b.clone());
-        }
+    for (value, label) in [("system", "Sistem"), ("light", "Açık"), ("dark", "Koyu")] {
+        let b = gtk::ToggleButton::builder()
+            .label(label)
+            .action_name("app.ui-style")
+            .action_target(&value.to_variant())
+            .focus_on_click(false)
+            .build();
         bx.append(&b);
     }
     bx
@@ -145,33 +140,23 @@ fn style_selector() -> gtk::Box {
 
 pub fn menu_button(library: bool) -> gtk::MenuButton {
     let menu = gio::Menu::new();
-    let style = gio::MenuItem::new(None, None);
-    style.set_attribute_value("custom", Some(&"style".to_variant()));
-    menu.append_item(&style);
-    let s1 = gio::Menu::new();
-    if library {
-        s1.append(Some("Belge Ekle…"), Some("lib.add"));
-        s1.append(Some("Yeni Klasör…"), Some("lib.new-folder"));
-        s1.append(Some("Ana Klasör…"), Some("lib.choose-root"));
-    }
-    s1.append(Some("Dosya Aç…"), Some("win.open"));
-    s1.append(Some("Yeni Pencere"), Some("app.new-window"));
+    let open = gio::Menu::new();
+    open.append(Some("Dosya Aç…"), Some("win.open"));
+    open.append(Some("Yeni Sekme"), Some("win.new-tab"));
+    open.append(Some("Yeni Pencere"), Some("app.new-window"));
     if !library {
-        s1.append(Some("Kitaplık"), Some("win.library"));
+        let home = gio::MenuItem::new(Some("Kitaplığa Dön"), Some("win.library"));
+        home.set_attribute_value("accel", Some(&"<Alt>Home".to_variant()));
+        open.append_item(&home);
     }
-    menu.append_section(None, &s1);
+    menu.append_section(None, &open);
+    let prefs = gio::Menu::new();
     if library {
-        let align = gio::Menu::new();
-        for (title, action) in [("Klasörler", "lib.folder-align"), ("Belgeler", "lib.doc-align")] {
-            let section = gio::Menu::new();
-            for (label, value) in [("Sola", "start"), ("Ortaya", "center"), ("Sağa", "end")] {
-                section.append(Some(label), Some(&format!("{action}::{value}")));
-            }
-            align.append_section(Some(title), &section);
-        }
-        let s = gio::Menu::new();
-        s.append_submenu(Some("Hizalama"), &align);
-        menu.append_section(None, &s);
+        let files = gio::Menu::new();
+        files.append(Some("Belge Ekle…"), Some("lib.add"));
+        files.append(Some("Yeni Klasör…"), Some("lib.new-folder"));
+        menu.append_section(Some("Kitaplık"), &files);
+        prefs.append(Some("Ana Klasörü Değiştir…"), Some("lib.choose-root"));
     }
     if !library {
         let s2 = gio::Menu::new();
@@ -179,7 +164,7 @@ pub fn menu_button(library: bool) -> gtk::MenuButton {
         s2.append(Some("Yazdır…"), Some("win.print"));
         s2.append(Some("Belge Özellikleri"), Some("win.properties"));
         s2.append(Some("Yeniden Yükle"), Some("win.reload"));
-        menu.append_section(None, &s2);
+        menu.append_section(Some("Belge"), &s2);
         let s3 = gio::Menu::new();
         for (label, action, accel) in [
             ("Sola Döndür", "win.rotate-left", "<Control>Left"),
@@ -190,22 +175,29 @@ pub fn menu_button(library: bool) -> gtk::MenuButton {
             s3.append_item(&item);
         }
         s3.append(Some("Tam Ekran"), Some("win.fullscreen"));
-        menu.append_section(None, &s3);
+        menu.append_section(Some("Görünüm"), &s3);
     }
     if crate::office::available() {
         let engines = gio::Menu::new();
         engines.append(Some("ReadAir (anında açılır)"), Some("app.docx-engine::native"));
         engines.append(Some("OnlyOffice (Office ile birebir)"), Some("app.docx-engine::onlyoffice"));
-        let s = gio::Menu::new();
-        s.append_submenu(Some("Varsayılan Office Motoru"), &engines);
-        menu.append_section(None, &s);
+        prefs.append_submenu(Some("Varsayılan Office Motoru"), &engines);
     }
+    if prefs.n_items() > 0 {
+        menu.append_section(Some("Tercihler"), &prefs);
+    }
+    let style = gio::MenuItem::new(None, None);
+    style.set_attribute_value("custom", Some(&"style".to_variant()));
+    let appearance = gio::Menu::new();
+    appearance.append_item(&style);
+    menu.append_section(Some("Arayüz Teması"), &appearance);
     let s4 = gio::Menu::new();
     s4.append(Some("Klavye Kısayolları"), Some("win.show-help-overlay"));
     s4.append(Some(&format!("{APP_NAME} Hakkında")), Some("app.about"));
     menu.append_section(None, &s4);
     let button = gtk::MenuButton::builder().icon_name("open-menu-symbolic").menu_model(&menu).primary(true).tooltip_text("Ana Menü").build();
     if let Some(pop) = button.popover().and_downcast::<gtk::PopoverMenu>() {
+        pop.add_css_class("main-menu");
         pop.add_child(&style_selector(), "style");
     }
     button
@@ -347,7 +339,7 @@ impl Window {
         progress.add_css_class("reading-progress");
         overlay.add_overlay(&progress);
 
-        let search_entry = gtk::SearchEntry::builder().placeholder_text("Belgede ara").width_chars(30).search_delay(200).build();
+        let search_entry = gtk::SearchEntry::builder().placeholder_text("Belgede ara").width_chars(6).max_width_chars(30).search_delay(200).build();
         let search_count = gtk::Label::builder().width_chars(9).build();
         for c in ["dim-label", "numeric", "search-count"] {
             search_count.add_css_class(c);
@@ -366,10 +358,25 @@ impl Window {
         let header = adw::HeaderBar::new();
         let back = gtk::Button::builder().icon_name("go-previous-symbolic").tooltip_text("Kitaplık (Alt+Home)").action_name("win.library").build();
         let sidebar_btn = gtk::ToggleButton::builder().icon_name("sidebar-show-symbolic").tooltip_text("Kenar Çubuğu (F9)").build();
+        sidebar_btn.add_css_class("sidebar-toggle");
         header.pack_start(&back);
         header.pack_start(&sidebar_btn);
         let title = adw::WindowTitle::new("", "");
-        header.set_title_widget(Some(&title));
+        let document = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        document.add_css_class("document-heading");
+        document.append(&title);
+        let compact_title = title.downgrade();
+        search_bar.connect_search_mode_enabled_notify(move |bar| {
+            if let Some(title) = compact_title.upgrade() {
+                if bar.is_search_mode() {
+                    title.add_css_class("searching");
+                } else {
+                    title.remove_css_class("searching");
+                }
+                title.queue_resize();
+            }
+        });
+        header.set_title_widget(Some(&document));
         let theme_btn = gtk::MenuButton::builder()
             .icon_name("readair-page-theme-symbolic")
             .tooltip_text("Sayfa Teması")
@@ -385,7 +392,7 @@ impl Window {
         header.pack_end(&menu_button(false));
         header.pack_end(&theme_btn);
         header.pack_end(&search_btn);
-        header.pack_end(&reader_new_tab_btn);
+        header.pack_start(&reader_new_tab_btn);
 
         // Office motor geçişi: DOCX/PPTX açıkken ve OnlyOffice kuruluyken görünür.
         let engine_spinner = gtk::Spinner::builder().visible(false).margin_end(6).build();
@@ -407,6 +414,23 @@ impl Window {
         header.pack_end(&engine_switch);
         let esign_badge = Badge::new();
         header.pack_end(&esign_badge.button);
+        // Dar pencerede sağda yer kalmaz: ikisi belge adının satırına iner, genişleyince geri döner.
+        let (heading, engine, badge) = (document.downgrade(), engine_switch.downgrade(), esign_badge.button.downgrade());
+        header.connect_narrow_notify(move |h| {
+            let (h, heading, engine, badge) = (h.clone(), heading.clone(), engine.clone(), badge.clone());
+            glib::idle_add_local_once(move || {
+                let (Some(heading), Some(engine), Some(badge)) = (heading.upgrade(), engine.upgrade(), badge.upgrade()) else { return };
+                engine.unparent();
+                badge.unparent();
+                if h.is_narrow() {
+                    heading.append(&engine);
+                    heading.append(&badge);
+                } else {
+                    h.pack_end(&engine);
+                    h.pack_end(&badge);
+                }
+            });
+        });
 
         let reader_tab_bar = new_tab_bar();
         let reader_toolbar = adw::ToolbarView::new();
@@ -435,7 +459,7 @@ impl Window {
             shell: RefCell::new(Weak::new()),
             reader_tab_bar,
             lib_tab_bar: RefCell::new(None),
-            lib_state: RefCell::new(("folders".into(), HashSet::new())),
+            lib_state: RefCell::new(NavState::default()),
             settings: settings.clone(),
             library: library.clone(),
             renderer,
@@ -475,7 +499,6 @@ impl Window {
             next_doc_btn,
             has_prev_doc: Cell::new(false),
             has_next_doc: Cell::new(false),
-            reader_new_tab_btn,
             title,
             search_bar: search_bar.clone(),
             search_entry: search_entry.clone(),
@@ -517,19 +540,12 @@ impl Window {
         }
         let i = &self.0;
         let lv = LibraryView::new(i.library.clone(), i.settings.clone(), menu_button(true));
-        let (sel, exp) = i.lib_state.borrow().clone();
-        if sel != "folders" || !exp.is_empty() {
-            lv.restore_nav_state(sel, exp);
-        }
+        lv.restore_nav_state(i.lib_state.borrow().clone());
         let bar = new_tab_bar();
-        let single_tab = if let Some(shell) = self.shell() {
+        if let Some(shell) = self.shell() {
             bar.set_view(Some(&shell.0.tabs));
-            shell.0.tabs.n_pages() <= 1
-        } else {
-            true
-        };
+        }
         lv.add_tab_bar(&bar);
-        lv.set_show_new_tab(single_tab);
         *i.lib_tab_bar.borrow_mut() = Some(bar);
         i.stack.add_named(lv.widget(), Some("library"));
         lv.set_host(Rc::new(LibHost(self.weak())));
@@ -604,16 +620,7 @@ impl Window {
         if let Some(bar) = self.0.lib_tab_bar.borrow().as_ref() {
             bar.set_view(Some(&shell.0.tabs));
         }
-        self.update_tab_buttons(shell.0.tabs.n_pages() <= 1);
         self.update_title();
-    }
-
-    /// Tek sekmedeyken başlık çubuğundaki `+` görünür; birden çok sekmede sekme çubuğundaki `+` devralır.
-    fn update_tab_buttons(&self, show: bool) {
-        self.0.reader_new_tab_btn.set_visible(show);
-        if let Some(lv) = self.0.library_view.borrow().as_ref() {
-            lv.set_show_new_tab(show);
-        }
     }
 
     /// Sekme arka plana geçti: geçici karo/küçük resim ve MuPDF önbelleklerini boşalt.
@@ -699,6 +706,9 @@ impl Window {
         i.sidebar.connect_page_activated(move |p| {
             if let Some(inner) = weak.upgrade() {
                 inner.view.goto_page(p, None, false, false);
+                if inner.split.is_collapsed() {
+                    inner.split.set_show_sidebar(false);
+                }
             }
         });
         let weak = self.weak();
@@ -711,7 +721,11 @@ impl Window {
             }
         });
         let s = i.settings.clone();
-        i.split.connect_show_sidebar_notify(move |sp| s.set("sidebar", sp.shows_sidebar()));
+        i.split.connect_show_sidebar_notify(move |sp| {
+            if !sp.is_collapsed() {
+                s.set("sidebar", sp.shows_sidebar());
+            }
+        });
 
         let weak = self.weak();
         i.page_entry.connect_activate(move |e| {
@@ -991,7 +1005,7 @@ impl Window {
             if let Some(a) = self.action(name) {
                 // Belge yüklenirken de kitaplığa dönülebilsin.
                 // Kitaplıkta Ctrl+F kitaplık aramasını açar.
-                a.set_enabled(has_doc || (*name == "library" && reader) || (*name == "find" && !reader));
+                a.set_enabled(has_doc || (*name == "library" && reader) || (matches!(*name, "find" | "sidebar") && !reader));
             }
         }
         self.update_history_actions();
@@ -1035,7 +1049,7 @@ impl Window {
     fn update_history_actions(&self) {
         let has_doc = self.0.info.borrow().is_some();
         if let Some(a) = self.action("back") {
-            a.set_enabled(has_doc && self.0.view.can_go_back());
+            a.set_enabled(self.shown_library().is_some() || (has_doc && self.0.view.can_go_back()));
         }
         if let Some(a) = self.action("forward") {
             a.set_enabled(has_doc && self.0.view.can_go_forward());
@@ -1540,9 +1554,9 @@ impl Window {
             // Koyu sayfa teması: zemin sayfanın biraz daha koyusu.
             (themes::mix(page_bg_rgb, [0.0; 3], 0.38), rgba([0.0; 3], 0.6))
         } else if dark_ui {
-            (themes::mix([0.13, 0.13, 0.14], page_bg_rgb, 0.06), rgba([0.0; 3], 0.55))
+            (themes::mix([0.08, 0.082, 0.09], page_bg_rgb, 0.06), rgba([0.0; 3], 0.55))
         } else {
-            (themes::mix([0.87, 0.87, 0.88], page_bg_rgb, 0.18), rgba([0.0; 3], 0.22))
+            (themes::mix([0.85, 0.87, 0.91], page_bg_rgb, 0.18), rgba([0.0; 3], 0.22))
         };
         i.view.set_theme(tint, keep, page_bg);
         i.view.set_colors(rgba(base, 1.0), shadow);
@@ -1700,8 +1714,25 @@ impl Window {
     // Diğer
     // ------------------------------------------------------------------
 
+    /// Ekranda kitaplık varsa o.
+    fn shown_library(&self) -> Option<LibraryView> {
+        let shown = self.0.stack.visible_child_name().as_deref() == Some("library");
+        self.0.library_view.borrow().as_ref().filter(|_| shown).cloned()
+    }
+
+    fn active_split(&self) -> adw::OverlaySplitView {
+        self.shown_library().map_or_else(|| self.0.split.clone(), |lv| lv.widget().clone())
+    }
+
     fn on_window_key(&self, key: gdk::Key, state: gdk::ModifierType) -> glib::Propagation {
         let i = &self.0;
+        if key == gdk::Key::Escape {
+            let split = self.active_split();
+            if split.is_collapsed() && split.shows_sidebar() {
+                split.set_show_sidebar(false);
+                return glib::Propagation::Stop;
+            }
+        }
         if let Some(win) = self.win().filter(|w| w.is_fullscreen() && key == gdk::Key::Escape) {
             win.unfullscreen();
             return glib::Propagation::Stop;
@@ -1910,10 +1941,9 @@ impl Window {
         let prev = self.action("prev-doc").map(|a| a.is_enabled()).unwrap_or(false);
         let next = self.action("next-doc").map(|a| a.is_enabled()).unwrap_or(false);
         format!(
-            "konum={pos} kenar=({},{}) önce={prev} sonra={next} yeniSekmeBtn={}",
+            "konum={pos} kenar=({},{}) önce={prev} sonra={next}",
             i.prev_doc_rev.reveals_child(),
-            i.next_doc_rev.reveals_child(),
-            i.reader_new_tab_btn.is_visible()
+            i.next_doc_rev.reveals_child()
         )
     }
 
@@ -2110,11 +2140,7 @@ impl printing::PrintHost for LibHost {
 
 /// Okuyucunun ve kitaplığın başlığının altındaki sekme çubuğu; tek sekmede gizlenir.
 fn new_tab_bar() -> adw::TabBar {
-    let bar = adw::TabBar::builder().autohide(true).build();
-    let add = gtk::Button::builder().icon_name("tab-new-symbolic").tooltip_text("Yeni Sekme (Ctrl+T)").action_name("win.new-tab").build();
-    add.add_css_class("flat");
-    bar.set_end_action_widget(Some(&add));
-    bar
+    adw::TabBar::builder().autohide(true).build()
 }
 
 pub struct ShellInner {
@@ -2251,8 +2277,14 @@ impl Shell {
         add("zoom-reset", Box::new(|w| w.0.view.set_zoom_mode(ZoomMode::FitWidth)));
         add("rotate-left", Box::new(|w| w.0.view.rotate(-90)));
         add("rotate-right", Box::new(|w| w.0.view.rotate(90)));
-        add("sidebar", Box::new(|w| w.0.split.set_show_sidebar(!w.0.split.shows_sidebar())));
-        add("back", Box::new(|w| w.0.view.go_back()));
+        add("sidebar", Box::new(|w| {
+            let split = w.active_split();
+            split.set_show_sidebar(!split.shows_sidebar());
+        }));
+        add("back", Box::new(|w| match w.shown_library() {
+            Some(lv) => lv.go_back(),
+            None => w.0.view.go_back(),
+        }));
         add("forward", Box::new(|w| w.0.view.go_forward()));
         add("goto-page", Box::new(|w| w.focus_page_entry()));
         add("next-page", Box::new(|w| w.0.view.next_page()));
@@ -2357,15 +2389,6 @@ impl Shell {
         i.tabs.connect_page_attached(move |_, page, _| {
             if let (Some(inner), Some(unit)) = (weak.upgrade(), crate::app::unit_for(&page.child())) {
                 unit.attach(&Shell(inner));
-            }
-        });
-        let weak = self.weak();
-        i.tabs.connect_n_pages_notify(move |tabs| {
-            if let Some(inner) = weak.upgrade() {
-                let single = tabs.n_pages() <= 1;
-                for u in Shell(inner).units() {
-                    u.update_tab_buttons(single);
-                }
             }
         });
         // Son sekme kapanınca ya da başka pencereye taşınınca pencere de kapanır.

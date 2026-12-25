@@ -35,7 +35,7 @@ pub const PRESETS: &[(&str, &str, &str, &str)] = &[
     ("sepia", "Sepya", "#F4ECD8", "#5B4636"),
     ("paper", "Kağıt", "#E9E6DF", "#2E2E2E"),
     ("dark-sepia", "Koyu Sepya", "#2B2621", "#E3D9C6"),
-    ("dark-gray", "Koyu Gri", "#2E3033", "#D6D6D6"),
+    ("dark-gray", "Koyu Gri", "#262A31", "#E3E6EC"),
     ("charcoal", "Kömür", "#1E1F22", "#C9CCD1"),
     ("nord", "Gece Mavisi", "#2E3440", "#D8DEE9"),
     ("solarized", "Solarized", "#002B36", "#93A1A1"),

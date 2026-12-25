@@ -31,8 +31,6 @@ fn defaults() -> Map<String, Value> {
         "library_sidebar": true,
         "library_folders_open": true,
         "library_sidebar_width": 0.0,
-        "library_folder_align": "center",
-        "library_doc_align": "center",
         "window": [1100, 820, false],
         "recent": [],
         "files": {},

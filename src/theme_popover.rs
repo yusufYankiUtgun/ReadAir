@@ -52,7 +52,7 @@ fn card(id: &'static str, name: &str) -> Card {
 
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 6);
     bx.append(&overlay);
-    let label = gtk::Label::builder().label(name).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(9).build();
+    let label = gtk::Label::builder().label(name).justify(gtk::Justification::Center).wrap(true).lines(2).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(9).build();
     label.add_css_class("caption");
     label.add_css_class("theme-name");
     bx.append(&label);
@@ -110,11 +110,11 @@ pub fn build(settings: &Settings) -> gtk::Popover {
     let group = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
     group.add_css_class("boxed-list");
     let brightness = gtk::Scale::with_range(gtk::Orientation::Horizontal, themes::MIN_BRIGHTNESS, themes::MAX_BRIGHTNESS, 0.01);
-    brightness.set_hexpand(true);
+    brightness.set_hexpand(false);
     brightness.set_draw_value(false);
     brightness.set_valign(gtk::Align::Center);
     brightness.set_width_request(120);
-    let bright_val = gtk::Label::builder().width_chars(4).xalign(1.0).valign(gtk::Align::Center).build();
+    let bright_val = gtk::Label::builder().width_request(44).xalign(1.0).valign(gtk::Align::Center).build();
     bright_val.add_css_class("dim-label");
     bright_val.add_css_class("numeric");
     let bright_box = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).spacing(6).valign(gtk::Align::Center).build();
@@ -126,22 +126,36 @@ pub fn build(settings: &Settings) -> gtk::Popover {
         .build();
     bright_row.add_suffix(&bright_box);
     group.append(&bright_row);
-    let custom_row = adw::ActionRow::builder().title("Özel renkler").subtitle("Arka plan ve yazı rengi").build();
-    custom_row.add_suffix(&bg_button);
-    custom_row.add_suffix(&fg_button);
-    group.append(&custom_row);
+    let custom_row = adw::ActionRow::builder().title("Özel renkler").build();
+    for (name, tip, button) in [("Zemin", "Sayfa zemin rengi", &bg_button), ("Yazı", "Yazı rengi", &fg_button)] {
+        let label = gtk::Label::new(Some(name));
+        label.add_css_class("caption");
+        button.set_tooltip_text(Some(tip));
+        custom_row.add_suffix(&label);
+        custom_row.add_suffix(button);
+    }
     let preserve_row = adw::SwitchRow::builder().title("Resimleri koru").subtitle("Fotoğraflar orijinal renginde kalır").build();
     group.append(&preserve_row);
     let vibrance = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.05);
-    vibrance.set_hexpand(true);
+    vibrance.set_hexpand(false);
     vibrance.set_draw_value(false);
     vibrance.set_valign(gtk::Align::Center);
-    vibrance.set_width_request(150);
+    vibrance.set_width_request(120);
+    let vib_val = gtk::Label::builder().width_request(44).xalign(1.0).valign(gtk::Align::Center).build();
+    vib_val.add_css_class("dim-label");
+    vib_val.add_css_class("numeric");
+    let vib_box = gtk::Box::builder().spacing(6).valign(gtk::Align::Center).build();
+    vib_box.append(&vibrance);
+    vib_box.append(&vib_val);
     let vib_row = adw::ActionRow::builder().title("Renk canlılığı").subtitle("Renkli yazı ve vurguların tonu").build();
-    vib_row.add_suffix(&vibrance);
+    vib_row.add_suffix(&vib_box);
     group.append(&vib_row);
+    group.append(&custom_row);
     root.append(&group);
-    popover.set_child(Some(&root));
+    let scroll = gtk::ScrolledWindow::builder().child(&root)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_width(true).propagate_natural_height(true).build();
+    popover.set_child(Some(&scroll));
 
     let sync = {
         let settings = settings.clone();
@@ -156,6 +170,7 @@ pub fn build(settings: &Settings) -> gtk::Popover {
         );
         let updating = updating.clone();
         let css = css.clone();
+        let vib_val = vib_val.clone();
         Rc::new(move || {
             updating.set(true);
             let current = settings.str("page_theme");
@@ -171,13 +186,15 @@ pub fn build(settings: &Settings) -> gtk::Popover {
             bg_button.set_rgba(&parse_rgba(&settings.str("custom_bg")));
             fg_button.set_rgba(&parse_rgba(&settings.str("custom_fg")));
             preserve_row.set_active(settings.bool("preserve_images"));
-            vibrance.set_value(settings.f64("vibrance"));
+            let value = settings.f64("vibrance");
+            vibrance.set_value(value);
+            vib_val.set_label(&format!("%{:.0}", value * 100.0));
             let b = settings.f64("page_brightness").clamp(themes::MIN_BRIGHTNESS, themes::MAX_BRIGHTNESS);
             brightness.set_value(b);
             bright_val.set_label(&format!("%{:.0}", b * 100.0));
             let original = current == themes::ORIGINAL;
             preserve_row.set_sensitive(!original);
-            vibrance.set_sensitive(!original);
+            vib_row.set_sensitive(!original);
             let mut rules = String::new();
             for p in themes::PRESETS {
                 rules.push_str(&format!(".swatch-{} {{ background-color: {}; color: {}; }}\n", p.0, p.2, p.3));
@@ -233,7 +250,9 @@ pub fn build(settings: &Settings) -> gtk::Popover {
         let updating = updating.clone();
         vibrance.connect_value_changed(move |scale| {
             if !updating.get() {
-                settings.set("vibrance", (scale.value() * 100.0).round() / 100.0);
+                let pct = (scale.value() * 100.0).round();
+                vib_val.set_label(&format!("%{pct:.0}"));
+                settings.set("vibrance", pct / 100.0);
             }
         });
     }

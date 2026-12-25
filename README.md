@@ -29,13 +29,14 @@ sudo apt install libgtk-4-dev libclang-dev   # bir kez (GTK yalnız dosya seçic
   sürükleyip klasörlere bırakabilir, yeniden adlandırabilir, renk değiştirebilirsin. Bir klasörü
   başka bir klasörün ortasına bırakınca içine girer; kenarına (kenar çubuğunda üst/alt, kutucukta
   sol/sağ) bırakınca önüne/arkasına yerleşir. Kenar çubuğunun genişliği, içeriğin sol kenarı
-  sürüklenerek değişir ve hatırlanır. Yeni klasör
-  ve belge ekleme sağ tık menüsünde (kenar çubuğunda ve içerikte boş yerde). Kartı
-  "Sabitlenenler"e sürükleyince (ya da sağ tık → Sabitle) belge sabitlenir; sabitlenenler
-  sürüklenerek sıralanır. Ana menüdeki "Hizalama" ile klasörler ve belgeler ayrı ayrı sola /
-  ortaya / sağa yaslanır. Ctrl+F kitaplıkta arar.
+  sürüklenerek değişir ve hatırlanır. Dar pencerede F9 ile içeriğin üstüne açılır.
+  Esc ile veya panelin dışına tıklayarak kapatabilirsin. **Belge Ekle** ve **Yeni Klasör**
+  düğmeleri kitaplıkta ve sağ tık menüsünde yer alır. Kartı **Sabitlenenler** başlığına
+  bırakabilir ya da sağ tık menüsünden **Sabitle** seçeneğini kullanabilirsin. Sabitlenen
+  belgeler sürüklenerek sıralanır. Kenar çubuğunda klasöre basmak onu açar, seçiliyken yeniden
+  basmak alt klasörlerini gizler ya da gösterir. Soldaki geri düğmesi önceki görünüme döner. Ctrl+F kitaplıkta arar. F10 ana menüyü açar.
   **Klasörler gerçek klasördür:** ana klasörün (varsayılan `~/Documents/readAir`, menüde
-  "Ana Klasör…") alt klasörleri kitaplıkta görünür; uygulamada oluşturma, yeniden adlandırma ve
+  "Ana Klasörü Değiştir…") alt klasörleri kitaplıkta görünür; uygulamada oluşturma, yeniden adlandırma ve
   taşıma diske de yansır, dosya yöneticisinde yapılan değişiklikler de kitaplığa gelir. Ana Menü ana
   klasörün köküdür. Dışarıdaki bir dosyayı Ana Menü'ye ya da bir klasöre eklemek onu oraya kopyalar;
   yalnızca açılan dosya kitaplığa (Son Kullanılanlar dahil) hiç girmez. Kitaplıktaki bir dosyanın
@@ -75,15 +76,15 @@ sudo apt install libgtk-4-dev libclang-dev   # bir kez (GTK yalnız dosya seçic
 ## Kısayollar
 
 Ctrl+O aç · Ctrl+Shift+E PDF olarak dışa aktar · Ctrl+F ara · Ctrl+L sayfaya git · Ctrl +/− yakınlaştır · Ctrl+0 genişliğe sığdır ·
-Shift+←/→ önceki/sonraki belge · Ctrl+←/→ döndür · Alt+←/→ link geçmişi · F9 kenar çubuğu · F11 tam ekran · Alt+Home kitaplık ·
+Shift+←/→ önceki/sonraki belge · Ctrl+←/→ döndür · Alt+← geri (kitaplıkta önceki klasör), Alt+→ ileri · F9 kenar çubuğu · F11 tam ekran · Alt+Home kitaplık ·
 Ctrl+? tüm kısayollar
 
 **Fare:** yazının üstünden sürüklemek metni seçer; yazı olmayan yerde tutup sürükleyince imleç
 tutan el olur ve sayfa her yöne kayar (boştayken normal imleç). Sağ tık: Kopyala, Belgede Ara.
 
 **Sekmeler:** açılan dosyalar en son kullanılan pencerede yeni sekmede açılır (seçili sekme boş
-kitaplıksa onda). Tek sekmedeyken başlık çubuğundaki `+` düğmesiyle yeni sekme açılır; birden
-çok sekmede sekme çubuğu başlığın altında belirir. Ctrl+T yeni sekme (kitaplık), Ctrl+W sekmeyi
+kitaplıksa onda). Başlık çubuğunun solundaki `+` düğmesi yeni sekme açar; birden çok sekmede
+sekme çubuğu başlığın altında belirir. Ctrl+T yeni sekme (kitaplık), Ctrl+W sekmeyi
 kapatır, Ctrl+N yeni pencere. Sekmeye sağ tık → "Yeni Pencerede Aç" sekmeyi kendi penceresine
 taşır; sekme pencerenin dışına sürüklenerek de ayrılır.
 

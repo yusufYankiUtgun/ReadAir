@@ -116,17 +116,9 @@ pub fn accel_parts(s: &str) -> Vec<String> {
     });
     v
 }
-/// Menüdeki yazım (GTK ile aynı): `Shift+Ctrl+E`, `Ctrl+Left`.
+/// Menü ve kısayol penceresinde aynı tuş adlarını kullan.
 pub fn accel_label(s: &str) -> String {
-    let mut v = accel_parts(s);
-    let key = match s.rsplit('>').next().unwrap_or("") {
-        k @ ("Return" | "Left" | "Right" | "Up" | "Down" | "Escape") => k.to_string(),
-        _ => v.last().cloned().unwrap_or_default(),
-    };
-    v.pop();
-    v.sort_by_key(|m| ["Shift", "Ctrl", "Alt", "Super"].iter().position(|x| x == m));
-    v.push(key);
-    v.join("+")
+    accel_parts(s).join("+")
 }
 
 /// Ölü tuş (`dead_*`) ve sonraki harf.
@@ -167,6 +159,9 @@ mod tests {
     fn kisayol() {
         assert_eq!(parse_accel("<Control><Shift>e"), Some((5, 0x65)));
         assert_eq!(parse_accel("F11"), Some((0, 0xffc8)));
+        assert_eq!(accel_label("<Control><Shift>e"), "Ctrl+Shift+E");
+        assert_eq!(accel_label("<Control>Left"), "Ctrl+←");
+        assert_eq!(accel_label("<Alt>Return"), "Alt+Enter");
         assert_eq!(accel_label("<Control>question"), "Ctrl+?");
         for (d, p) in [(0xfe52u32, "aeiou"), (0xfe5b, "cs")] {
             for c in p.chars() {

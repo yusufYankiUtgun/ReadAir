@@ -194,8 +194,26 @@ impl Popover {
         let r = (o.0 / k + r.0, o.1 / k + r.1, r.2, r.3);
         let m = monitor_at((r.0 + r.2 / 2) * k, (r.1 + r.3 / 2) * k);
         let m = (m.0 / k, m.1 / k, m.2 / k, m.3 / k);
-        let w = self.measure(Horizontal, -1).1.min(m.2);
-        let h = self.measure(Vertical, w).1.min(m.3);
+        // Açan pencerenin sınırları içinde tut. Bağlam menülerinin
+        // işaretçisi yine tıklanan noktayı izler.
+        let parent = self.root().filter(|_| ps.kind == Kind::Toplevel).map(|w| w.abs_rect());
+        let bounds = parent.map(|b| (o.0 / k + b.x as i32 + 8, b.w as i32 - 16));
+        let available = bounds.map_or(m.2, |(_, width)| width.min(m.2));
+        self.toggle_class("compact", available < 440);
+        let (min, natural) = self.measure(Horizontal, -1);
+        let w = natural.min(available.max(min)).min(m.2);
+        let mut h = self.measure(Vertical, w).1.min(m.3);
+        // Uzun menü kısa pencerede kayar. Araç çubuğu düğmesi ile
+        // pencerenin alt kenarı arasında en az birkaç satır bırak.
+        if d.point.get().is_none() && (self.has_css_class("menu") || self.has_css_class("theme-popover")) {
+            if let Some(b) = parent {
+                let top = o.1 / k + b.y as i32;
+                let space = (top + b.h as i32 - r.1 - r.3).max(r.1 - top);
+                let limit = (space - 8).max(150);
+                self.toggle_class("scrolling", h > limit);
+                h = h.min(limit);
+            }
+        }
         let (below, above) = (m.1 + m.3 - (r.1 + r.3), r.1 - m.1);
         let mut up = d.up.get();
         if (if up { above } else { below }) < h && (if up { below } else { above }) > (if up { above } else { below }) {
@@ -206,6 +224,10 @@ impl Popover {
             Align::Start => r.0,
             Align::End => r.0 + r.2 - w,
             _ => r.0 + r.2 / 2 - w / 2,
+        };
+        let x = match bounds {
+            Some((start, width)) if width >= w => x.clamp(start, start + width - w),
+            _ => x,
         };
         let x = x.clamp(m.0, (m.0 + m.2 - w).max(m.0));
         let y = if up { r.1 - h } else { r.1 + r.3 };
@@ -381,6 +403,7 @@ impl Model {
     }
 }
 fn model_button(role: Role, page: &str, mark: Option<&'static str>, space: bool, label: &str) -> Widget {
+    let trailing = mark == Some("check");
     let mark = mark.map(|t| Image::part(t, &[]));
     let blank = (mark.is_none() && space).then(|| {
         let i = Image::part("check", &[]);
@@ -395,11 +418,12 @@ fn model_button(role: Role, page: &str, mark: Option<&'static str>, space: bool,
         w.add_css_class("title");
         w.add(&Image::part("arrow", &["left"]));
     }
+    if trailing { w.add(&l); }
     for i in mark.iter().chain(blank.iter()) {
         i.set_valign(Align::Center);
         w.add(i);
     }
-    w.add(&l);
+    if !trailing { w.add(&l); }
     w
 }
 impl MenuData {
@@ -434,6 +458,7 @@ impl MenuData {
         self.page(&stack, &m, "main", None);
         stack.set_visible_child_full("main", StackTransitionType::None);
         let sw = ScrolledWindow::builder().child(&stack).hscrollbar_policy(PolicyType::Never).propagate_natural_height(true).propagate_natural_width(true).build();
+        sw.add_css_class("persistent-scrollbars");
         pop.set_child(Some(&sw));
     }
     fn page(&self, stack: &Stack, m: &Menu, name: &str, back: Option<(&str, &str)>) {
@@ -450,11 +475,11 @@ impl MenuData {
             self.page(stack, &sub, &id, Some((&label, name)));
         }
     }
-    /// Menüde işaretlenebilir öğe var mı (varsa bütün yazılar hizalanır)?
+    /// Seçim gruplarında yazıları radyo işaretine göre hizala. Aç/kapat işareti sağdadır.
     fn has_marks(at: Option<&Widget>, m: &Menu, me: &MenuData) -> bool {
         let at = at.cloned().or_else(|| me.stack.borrow().as_ref().and_then(|s| s.root()));
         m.items().iter().any(|i| {
-            i.section.as_ref().is_some_and(|s| Self::has_marks(at.as_ref(), s, me)) || i.action.as_ref().is_some_and(|a| me.role(at.as_ref(), a, i.target.is_some()).is_some())
+            i.section.as_ref().is_some_and(|s| Self::has_marks(at.as_ref(), s, me)) || i.action.as_ref().is_some_and(|a| me.role(at.as_ref(), a, i.target.is_some()) == Some("radio"))
         })
     }
     fn role(&self, at: Option<&Widget>, action: &str, target: bool) -> Option<&'static str> {
@@ -502,6 +527,9 @@ impl MenuData {
             }
             let action = i.action.clone().unwrap_or_default();
             let b = model_button(Role::Normal, "", self.role(None, &action, i.target.is_some()), marks, &label);
+            if i.destructive {
+                b.add_css_class("destructive");
+            }
             let accel = i.accel.as_deref().map(crate::keys::accel_label).or_else(|| crate::app::accel_label(&action, i.target.as_ref()));
             if let Some(a) = accel {
                 let l = Label::new(Some(&a));
@@ -526,7 +554,7 @@ impl MenuData {
     }
     fn items(&self) -> Vec<Widget> {
         fn walk(w: &Widget, out: &mut Vec<Widget>) {
-            if w.css_name() == "modelbutton" {
+            if w.css_name() == "modelbutton" || w.is::<Button>() {
                 if w.is_visible() && w.is_sensitive() {
                     out.push(w.clone());
                 }
@@ -555,20 +583,29 @@ impl MenuData {
             0xff57 | 0xff9c => self.activate(v.last()),
             0xff0d | 0xff8d | 0x20 => {
                 if let Some(c) = &cur {
+                    if let Ok(button) = c.clone().downcast::<Button>() {
+                        button.emit_clicked();
+                        return true;
+                    }
                     c.data::<Model>().click(c);
                     if self.stack.borrow().is_some() {
                         self.activate(self.items().first());
                     }
                 }
             }
+            0xff53 | 0xff98 | 0xff51 | 0xff96 if cur.as_ref().is_some_and(|c| c.is::<Button>()) => {
+                let Some(i) = i else { return false };
+                let next = if matches!(e.sym, 0xff53 | 0xff98) { (i + 1) % n } else { (i + n - 1) % n };
+                if v[next].is::<Button>() { self.activate(v.get(next)); }
+            }
             0xff53 | 0xff98 => match &cur {
-                Some(c) if c.data::<Model>().role == Role::Open => {
+                Some(c) if c.try_data::<Model>().is_some_and(|d| d.role == Role::Open) => {
                     c.data::<Model>().click(c);
                     self.activate(self.items().first());
                 }
                 _ => return false,
             },
-            0xff51 | 0xff96 => match v.first().filter(|b| b.data::<Model>().role == Role::Back) {
+            0xff51 | 0xff96 => match v.first().filter(|b| b.try_data::<Model>().is_some_and(|d| d.role == Role::Back)) {
                 Some(b) => b.data::<Model>().click(b),
                 None => return false,
             },
@@ -714,6 +751,9 @@ impl MenuButton {
                 Rc::new(move || {
                     if let (Some(m), Some(p)) = (w.upgrade(), q.upgrade()) {
                         m.d().button.set_state(st::CHECKED, p.is_open());
+                        if let Some(header) = m.ancestor_of::<crate::adw::HeaderBar>() {
+                            header.toggle_class("menu-open", p.is_open());
+                        }
                     }
                 }),
             );

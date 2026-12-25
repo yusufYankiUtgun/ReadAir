@@ -10,8 +10,12 @@ use crate::paint::{rasterize_rule, Painter};
 
 const DATA: &str = include_str!("icons.txt");
 const YARU: &str = include_str!("icons-yaru.txt");
-/// Hakkında penceresindeki uygulama simgesi.
+/// Kitaplık, Hakkında ve pencere yöneticisi aynı simgeyi kullanır.
+/// Küçük boyutlar piksel ızgarasına göre çizilir. Kaynaktan üretim: data/icons/render.sh
 const APP_ICON: &[u8] = include_bytes!("app-icon.png");
+const ICON_32: &[u8] = include_bytes!("../../../data/icons/hicolor/32x32/apps/com.yanki.ReadAir.png");
+const ICON_24: &[u8] = include_bytes!("../../../data/icons/hicolor/24x24/apps/com.yanki.ReadAir.png");
+const ICON_16: &[u8] = include_bytes!("../../../data/icons/hicolor/16x16/apps/com.yanki.ReadAir.png");
 
 struct Mask {
     px: i32,
@@ -119,31 +123,72 @@ fn mask(name: &str, px: u32) -> Option<Rc<Mask>> {
 
 /// `(x, y)` mantıksal konumuna `size` mantıksal piksellik simge.
 pub fn draw(p: &mut Painter, name: &str, x: f32, y: f32, size: f32, c: &RGBA) {
+    let px = (size * p.scale_factor()).round().max(1.0) as u32;
     if name == "com.yanki.ReadAir" {
-        if let Some(t) = app_icon() {
+        if let Some(t) = app_icon(px) {
             p.append_texture(&t, &crate::gfx::Rect::new(x, y, size, size));
         }
         return;
     }
-    let px = (size * p.scale_factor()).round().max(1.0) as u32;
     if let Some(m) = mask(name, px).or_else(|| mask("image-missing-symbolic", px)) {
         p.mask(x, y, m.px, m.px, &m.m, c);
     }
 }
 
-fn app_icon() -> Option<Texture> {
-    thread_local!(static T: RefCell<Option<Texture>> = const { RefCell::new(None) });
-    T.with(|t| {
-        if t.borrow().is_none() {
-            *t.borrow_mut() = Texture::from_png(APP_ICON).ok();
+fn app_icon(px: u32) -> Option<Texture> {
+    thread_local! {
+        static LARGE: Option<Texture> = Texture::from_png(APP_ICON).ok();
+        static SIZE_32: Option<Texture> = Texture::from_png(ICON_32).ok();
+        static SIZE_24: Option<Texture> = Texture::from_png(ICON_24).ok();
+        static SIZE_16: Option<Texture> = Texture::from_png(ICON_16).ok();
+    }
+    match px {
+        0..=19 => SIZE_16.with(Clone::clone),
+        20..=24 => SIZE_24.with(Clone::clone),
+        32 => SIZE_32.with(Clone::clone),
+        _ => LARGE.with(Clone::clone),
+    }
+}
+
+/// EWMH _NET_WM_ICON her boyut için genişlik, yükseklik ve düz ARGB pikselleri bekler.
+pub(crate) fn window_icon() -> Option<Vec<u32>> {
+    const SIZES: [u32; 4] = [128, 32, 24, 16];
+    let mut words = Vec::with_capacity(SIZES.iter().map(|&s| (s * s + 2) as usize).sum());
+    for size in SIZES {
+        let icon = app_icon(size)?;
+        let (w, h) = (icon.width() as usize, icon.height() as usize);
+        let start = words.len() + 2;
+        words.resize(start + w * h, 0);
+        words[start - 2] = w as u32;
+        words[start - 1] = h as u32;
+        for (y, row) in words[start..].chunks_exact_mut(w).enumerate() {
+            icon.row(y, 0, w, row);
+            for pixel in row {
+                let [r, g, b, a] = crate::gfx::straight_rgba(*pixel);
+                *pixel = u32::from_be_bytes([a, r, g, b]);
+            }
         }
-        t.borrow().clone()
-    })
+    }
+    Some(words)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_icon_has_alpha_and_argb_pixels() {
+        let words = window_icon().unwrap();
+        let mut rest = words.as_slice();
+        for size in [128, 32, 24, 16] {
+            assert_eq!(&rest[..2], &[size as u32, size as u32]);
+            assert_eq!(rest[2], 0);
+            assert_eq!(rest[2 + (size / 2) * (size + 1)] >> 24, 255);
+            rest = &rest[2 + size * size..];
+        }
+        assert!(rest.is_empty());
+        assert_eq!(crate::gfx::straight_rgba(0x80402010), [128, 64, 32, 128]);
+    }
 
     #[test]
     fn simgeler_doluyor() {

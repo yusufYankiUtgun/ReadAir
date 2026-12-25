@@ -240,7 +240,7 @@ const SHORTCUTS: gtk::shortcuts::Groups = &[
             ("Sonraki / önceki sayfa", "Page_Down Page_Up"),
             ("Sonraki / önceki belge", "<Shift>Right <Shift>Left"),
             ("Belgenin başı / sonu", "Home End"),
-            ("Link sıçramasından geri / ileri", "<Alt>Left <Alt>Right"),
+            ("Geri / ileri (kitaplıkta önceki klasör)", "<Alt>Left <Alt>Right"),
         ],
     ),
     (
