@@ -1375,7 +1375,7 @@ fn handle(x: &Rc<X>, e: Event, last_motion: bool) {
             x.time.set(e.time);
             let m = mods_of(&e);
             let (px, py) = (p16(e.event_x), p16(e.event_y));
-            let sc = x.scroll_of(e.sourceid, &e.valuator_mask, &e.axisvalues);
+            let sc = x.scroll_of(e.sourceid, e.sequence, &e.valuator_mask, &e.axisvalues);
             let Some(s) = by_window(e.event) else { return };
             if let Some((dx, dy, touch)) = sc {
                 s.pointer.set((px, py));
@@ -1440,8 +1440,12 @@ fn handle(x: &Rc<X>, e: Event, last_motion: bool) {
             s.release(e.detail, p16(e.event_x), p16(e.event_y), m);
         }
         Event::XinputEnter(e) => {
-            x.seed_scroll();
             if let Some(s) = by_window(e.event) {
+                // Pencere dışındayken yapılan kaydırmalar sayılmaz; içerideyken (yakalama bitince de
+                // bu olay gelir) izlenen değer zaten doğrudur.
+                if !s.inside.get() {
+                    x.seed_scroll();
+                }
                 s.inside.set(true);
                 if s.seq.borrow().is_none() {
                     s.motion(p16(e.event_x), p16(e.event_y), e.mods.effective & 0xff);

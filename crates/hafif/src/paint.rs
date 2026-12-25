@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::gfx::{resample, FillRule, IRect, Path, Point, Rect, RoundedRect, ScalingFilter, Stroke, Texture, RGBA};
+use crate::gfx::{resample, resample_opaque, FillRule, IRect, Path, Point, Rect, RoundedRect, ScalingFilter, Stroke, Texture, RGBA};
 
 enum Op {
     Clip(IRect),
@@ -592,6 +592,16 @@ impl Painter {
                 }
                 self.blend(y, b.x0, &line);
             }
+            return;
+        }
+        if filter == ScalingFilter::Fast && opaque {
+            let (y0, y1) = ((b.y0 - full.y0) as usize, (b.y1 - full.y0) as usize);
+            resample_opaque(t, dw, dh, lx0, y0, lx1, y1, |i, px| {
+                let row = &mut self.row(b.y0 + i as i32)[(b.x0 - ax) as usize..(b.x1 - ax) as usize];
+                for (d, s) in row.iter_mut().zip(px.chunks_exact(4)) {
+                    *d = u32::from_le_bytes([s[0], s[1], s[2], s[3]]);
+                }
+            });
             return;
         }
         let v = resample(t, sw, sh, dw, dh, lx0, (b.y0 - full.y0) as usize, lx1, (b.y1 - full.y0) as usize);

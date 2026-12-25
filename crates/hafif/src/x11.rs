@@ -40,8 +40,32 @@ x11rb::atom_manager! {
 /// Kaydırma eksenleri olan işaretçi aygıtı.
 struct ScrollDev {
     touchpad: bool,
-    /// (eksen no, dikey mi, artış, son değer)
-    axes: Vec<(u16, bool, f64, Option<f64>)>,
+    /// (eksen no, dikey mi, artış, son değer ve bir olaydan mı geldiği)
+    axes: Vec<(u16, bool, f64, Option<(f64, bool)>)>,
+}
+impl ScrollDev {
+    /// Olaydaki eksen değerlerini işler: kaydırılan (dx, dy), kaydırma ekseni yoksa `None`.
+    /// `before`: olay, eksen değerleri sunucuya sorulmadan önce oluşmuş.
+    fn advance(&mut self, before: bool, mask: &[u32], values: &[xinput::Fp3232]) -> Option<(f64, f64)> {
+        let (mut dx, mut dy, mut any) = (0.0, 0.0, false);
+        let mut k = 0;
+        for i in 0..mask.len() * 32 {
+            if mask[i / 32] >> (i % 32) & 1 == 0 {
+                continue;
+            }
+            let Some(v) = values.get(k).copied().map(fp) else { break };
+            k += 1;
+            if let Some(a) = self.axes.iter_mut().find(|a| a.0 as usize == i) {
+                any = true;
+                if let (Some((l, _)), true) = (a.3.filter(|s| s.1 || !before), a.2 != 0.0) {
+                    let s = (v - l) / a.2;
+                    if a.1 { dy += s } else { dx += s }
+                }
+                a.3 = Some((v, true));
+            }
+        }
+        any.then_some((dx, dy))
+    }
 }
 
 struct Shm {
@@ -70,6 +94,10 @@ pub struct X {
     cursor_db: OnceCell<Option<x11rb::cursor::Handle>>,
     cursors: RefCell<HashMap<String, u32>>,
     devs: RefCell<HashMap<u16, ScrollDev>>,
+    /// Aygıt listesi değişti; bir sonraki kaydırmada yeniden okunur.
+    devs_old: Cell<bool>,
+    /// Eksen değerlerinin son sorulduğu isteğin sıra numarası (alt 16 bit).
+    seeded: Cell<u16>,
     keymap: RefCell<(u8, u8, Vec<u32>)>,
     pub time: Cell<u32>,
     clip: RefCell<Option<Rc<str>>>,
@@ -160,6 +188,8 @@ impl X {
             cursor_db: OnceCell::new(),
             cursors: RefCell::new(HashMap::new()),
             devs: RefCell::new(HashMap::new()),
+            devs_old: Cell::new(false),
+            seeded: Cell::new(0),
             keymap: RefCell::new((min, km.keysyms_per_keycode, km.keysyms)),
             time: Cell::new(CURRENT_TIME),
             clip: RefCell::new(None),
@@ -415,9 +445,13 @@ impl X {
 
     // ------------------------------------------------ kaydırma
 
-    fn load_devices(&self) {
+    /// `keep`: tanınan aygıtların izlenen eksen değerleri korunur. Sunucunun değeri kuyruktaki henüz
+    /// işlenmemiş kaydırmaları da içerir; hemen başlangıç sayılırsa o adımlar kaybolur.
+    fn load_devices(&self, keep: bool) {
         let mut m = HashMap::new();
-        if let Some(r) = self.conn.xinput_xi_query_device(0u16).ok().and_then(|c| c.reply().ok()) {
+        let query = self.conn.xinput_xi_query_device(0u16).ok();
+        self.seeded.set(query.as_ref().map_or(0, |c| c.sequence_number() as u16));
+        if let Some(r) = query.and_then(|c| c.reply().ok()) {
             let tap = self.conn.intern_atom(true, b"libinput Tapping Enabled").ok().and_then(|c| c.reply().ok()).map_or(0, |r| r.atom);
             for d in r.infos {
                 let mut axes = Vec::new();
@@ -436,9 +470,13 @@ impl X {
                 if axes.is_empty() {
                     continue;
                 }
+                let devs = self.devs.borrow();
+                let old = devs.get(&d.deviceid).filter(|_| keep);
                 for a in &mut axes {
-                    a.3 = vals.get(&a.0).copied();
+                    let seen = old.and_then(|o| o.axes.iter().find(|x| (x.0, x.1, x.2) == (a.0, a.1, a.2))).and_then(|x| x.3);
+                    a.3 = seen.map(|s| (s.0, true)).or_else(|| vals.get(&a.0).map(|v| (*v, false)));
                 }
+                drop(devs);
                 let name = String::from_utf8_lossy(&d.name).to_ascii_lowercase();
                 let mut touchpad = ["touchpad", "trackpad", "synaptics", "glidepoint"].iter().any(|n| name.contains(n));
                 if !touchpad && tap != 0 {
@@ -450,37 +488,22 @@ impl X {
         *self.devs.borrow_mut() = m;
     }
     pub fn devices_changed(&self) {
-        self.devs.borrow_mut().clear();
+        self.devs_old.set(true);
     }
     /// Son bilinen eksen değerlerini sunucudan tazeler (işaretçi pencereye yeni girdiğinde).
     pub fn seed_scroll(&self) {
-        self.load_devices();
+        self.load_devices(false);
     }
-    /// Hareket olayındaki kaydırma: (dx, dy, dokunmatik mi). Kaydırma yoksa `None`.
-    pub fn scroll_of(&self, source: u16, mask: &[u32], values: &[xinput::Fp3232]) -> Option<(f64, f64, bool)> {
-        if self.devs.borrow().is_empty() {
-            self.load_devices();
+    /// Hareket olayındaki kaydırma: (dx, dy, dokunmatik mi). Kaydırma yoksa `None`. `seq`: olayın sıra numarası.
+    pub fn scroll_of(&self, source: u16, seq: u16, mask: &[u32], values: &[xinput::Fp3232]) -> Option<(f64, f64, bool)> {
+        if self.devs_old.replace(false) || self.devs.borrow().is_empty() {
+            self.load_devices(true);
         }
+        // Sunucuya sorulmadan önce oluşmuş olay: sorulan değer bunun da ötesindedir, başlangıç olamaz.
+        let before = (seq.wrapping_sub(self.seeded.get()) as i16) < 0;
         let mut devs = self.devs.borrow_mut();
         let d = devs.get_mut(&source)?;
-        let (mut dx, mut dy, mut any) = (0.0, 0.0, false);
-        let mut k = 0;
-        for i in 0..mask.len() * 32 {
-            if mask[i / 32] >> (i % 32) & 1 == 0 {
-                continue;
-            }
-            let Some(v) = values.get(k).copied().map(fp) else { break };
-            k += 1;
-            if let Some(a) = d.axes.iter_mut().find(|a| a.0 as usize == i) {
-                any = true;
-                if let (Some(l), true) = (a.3, a.2 != 0.0) {
-                    let s = (v - l) / a.2;
-                    if a.1 { dy += s } else { dx += s }
-                }
-                a.3 = Some(v);
-            }
-        }
-        any.then_some((dx, dy, d.touchpad))
+        d.advance(before, mask, values).map(|(dx, dy)| (dx, dy, d.touchpad))
     }
 
     // ------------------------------------------------ pano
@@ -612,5 +635,24 @@ pub fn store_clipboard() {
             Ok(Some(_)) => {}
             _ => std::thread::sleep(std::time::Duration::from_millis(2)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sunucudan okunan başlangıç değeri kuyrukta bekleyen adımları yutmaz ve geri sıçratmaz.
+    #[test]
+    fn queued_scroll_steps_survive_a_late_query() {
+        let at = |v: i32| [xinput::Fp3232 { integral: v, frac: 0 }];
+        let mut d = ScrollDev { touchpad: false, axes: vec![(3, true, 15.0, Some((600.0, false)))] };
+        // Sorulduğunda sunucu 600'deydi; 585'lik olay ondan eski, sonrakiler sırayla.
+        let steps: Vec<f64> = [(true, 585), (true, 600), (false, 615), (false, 600)].iter().map(|(b, v)| d.advance(*b, &[1 << 3], &at(*v)).unwrap().1).collect();
+        assert_eq!(steps, [0.0, 1.0, 1.0, -1.0]);
+        // Liste yenilenirken izlenen değer korunduysa eski olay da eksiksiz sayılır.
+        d.axes[0].3 = Some((600.0, true));
+        assert_eq!(d.advance(true, &[1 << 3], &at(615)), Some((0.0, 1.0)));
+        assert_eq!(d.advance(false, &[1], &at(4)), None);
     }
 }

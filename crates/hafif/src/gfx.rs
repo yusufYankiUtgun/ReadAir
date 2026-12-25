@@ -632,6 +632,101 @@ pub(crate) fn resample(t: &Texture, sw: usize, sh: usize, dw: usize, dh: usize, 
     out
 }
 
+/// `resample`'ın opak dokular için hızlı biçimi: sonuç satır satır `out(satır, pikseller)` ile verilir.
+/// Ağırlıklar ve ara değerler 8 bittir, piksel başına bellek ayrılmaz.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resample_opaque(t: &Texture, dw: usize, dh: usize, x0: usize, y0: usize, x1: usize, y1: usize, mut out: impl FnMut(usize, &[u8])) {
+    /// Hedef piksel başına (ilk kaynak, ağırlık sayısı); toplamı 256 olan ağırlıklar art arda durur.
+    fn axis(s: usize, d: usize, a: usize, b: usize) -> (Vec<(u32, u32)>, Vec<u32>) {
+        let k = s as f64 / d as f64;
+        let (mut at, mut ws) = (Vec::with_capacity(b - a), Vec::with_capacity((b - a) * (k.ceil() as usize + 1)));
+        for i in a..b {
+            let (lo, hi) = if k > 1.0 {
+                (i as f64 * k, (i + 1) as f64 * k)
+            } else {
+                let c = (i as f64 + 0.5) * k;
+                (c - 0.5, c + 0.5)
+            };
+            // Kenardan taşan pay ilk ve son kaynağa eklenir.
+            let first = (lo.floor().max(0.0) as usize).min(s - 1);
+            let last = (hi.ceil() as usize).clamp(first + 1, s);
+            // Birikimli yuvarlama: ağırlıklar eksiye düşmez, toplamı her zaman 256 olur.
+            let mut done = 0;
+            for p in first..last {
+                let h = if p + 1 == last { hi } else { (p + 1) as f64 };
+                let upto = ((h - lo) / (hi - lo) * 256.0).round() as u32;
+                ws.push(upto - done);
+                done = upto;
+            }
+            at.push((first as u32, (last - first) as u32));
+        }
+        (at, ws)
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let (sw, sh) = (t.0.w as usize, t.0.h as usize);
+    let (xs, xw) = axis(sw, dw, x0, x1);
+    let (ys, yw) = axis(sh, dh, y0, y1);
+    let (cx0, cx1) = (xs[0].0 as usize, xs.last().map_or(sw, |v| (v.0 + v.1) as usize));
+    let n = x1 - x0;
+    const LANES: u64 = 0x00ff_00ff_00ff_00ff;
+    let wide = |p: u32| (p as u64 | (p as u64) << 24) & LANES;
+    let mut line = vec![0u32; cx1 - cx0];
+    // Yatayda ölçeklenmiş son iki kaynak satırı: komşu hedef satırlar bunları paylaşır.
+    let mut rows = [(usize::MAX, vec![0u8; n * 4]), (usize::MAX, vec![0u8; n * 4])];
+    let (mut acc, mut px) = (vec![0u16; n * 4], vec![0u8; n * 4]);
+    let mut used = 0;
+    for (j, (sy, cnt)) in ys.iter().enumerate() {
+        let weights = &yw[used..used + *cnt as usize];
+        used += weights.len();
+        let mut whole = None;
+        acc.fill(128);
+        for (y, &w) in (*sy as usize..).zip(weights) {
+            if w == 0 {
+                continue;
+            }
+            let i = match rows.iter().position(|r| r.0 == y) {
+                Some(i) => i,
+                None => {
+                    t.row(y, cx0, cx1, &mut line);
+                    // Yukarıdan aşağı gidilir; küçük numaralı satır bir daha gerekmez.
+                    let i = usize::from(rows[0].0 != usize::MAX && (rows[1].0 == usize::MAX || rows[1].0 < rows[0].0));
+                    rows[i].0 = y;
+                    let mut at = 0;
+                    for (o, (sx, k)) in rows[i].1.chunks_exact_mut(4).zip(&xs) {
+                        let (a, k) = (*sx as usize - cx0, *k as usize);
+                        let mut c = 0x0080_0080_0080_0080u64;
+                        for (p, w) in line[a..a + k].iter().zip(&xw[at..at + k]) {
+                            c += wide(*p) * *w as u64;
+                        }
+                        at += k;
+                        let c = (c >> 8) & LANES;
+                        o.copy_from_slice(&((c | c >> 24) as u32).to_le_bytes());
+                    }
+                    i
+                }
+            };
+            if w == 256 {
+                whole = Some(i);
+                break;
+            }
+            for (a, v) in acc.iter_mut().zip(&rows[i].1) {
+                *a += *v as u16 * w as u16;
+            }
+        }
+        match whole {
+            Some(i) => out(j, &rows[i].1),
+            None => {
+                for (o, a) in px.iter_mut().zip(&acc) {
+                    *o = (*a >> 8) as u8;
+                }
+                out(j, &px);
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- gsk
 
 #[derive(Clone, Copy, Debug)]
@@ -649,6 +744,9 @@ impl RoundedRect {
 pub enum ScalingFilter {
     Linear,
     Nearest,
+    /// Her karede yeniden ölçeklenen geçici görüntüler (yakınlaştırma sürerken eski karolar):
+    /// `Linear` ile aynı yöntem, 8 bit ara değerlerle; yalnız opak dokularda ayrı yol izler.
+    Fast,
 }
 pub enum FillRule {
     Winding,
@@ -696,5 +794,43 @@ impl PathBuilder {
     }
     pub fn to_path(self) -> Path {
         self.0.into_inner()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hızlı ölçekleyici, büyütme ve küçültmede yavaş olanla (yuvarlama payı dışında) aynı sonucu verir.
+    #[test]
+    fn fast_resample_matches_exact() {
+        let (w, h) = (97usize, 61usize);
+        let mut seed = 7u32;
+        let rgb: Vec<u8> = (0..w * h * 3)
+            .map(|i| {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                if i / 3 % 11 < 5 { 255 } else { (seed >> 24) as u8 }
+            })
+            .collect();
+        let t = Texture::from_rgb(w as i32, h as i32, crate::glib::Bytes::from_owned(rgb), w * 3);
+        for (dw, dh) in [(97, 61), (98, 62), (250, 160), (900, 566), (60, 38), (31, 20), (9, 6), (1, 1)] {
+            for (x0, y0, x1, y1) in [(0, 0, dw, dh), (dw / 3, dh / 4, (dw / 3 + dw / 2).max(dw / 3 + 1), (dh / 4 + dh / 2).max(dh / 4 + 1))] {
+                let slow = resample(&t, w, h, dw, dh, x0, y0, x1, y1);
+                let mut fast = Vec::new();
+                resample_opaque(&t, dw, dh, x0, y0, x1, y1, |i, px| {
+                    assert_eq!(i * (x1 - x0), fast.len());
+                    fast.extend(px.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]])));
+                });
+                assert_eq!(slow.len(), fast.len());
+                for (a, b) in slow.iter().zip(&fast) {
+                    assert_eq!(b >> 24, 255);
+                    for s in [0, 8, 16] {
+                        let d = (a >> s & 255) as i32 - (b >> s & 255) as i32;
+                        // Çok küçültmede pay, ağırlıkların 8 bitlik adımından gelir.
+                        assert!(d.abs() <= if dw > 8 { 4 } else { 8 }, "{dw}x{dh}: {a:08x} {b:08x}");
+                    }
+                }
+            }
+        }
     }
 }

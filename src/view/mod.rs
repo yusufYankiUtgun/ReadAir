@@ -33,6 +33,8 @@ const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 10.0;
 pub const PT_TO_PX: f64 = 96.0 / 72.0;
 const ZOOM_STEP: f64 = 1.2;
+/// Yakınlaştırma bu kadar (ms) durunca net karolar istenir.
+const ZOOM_SETTLE: u64 = 90;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ZoomMode {
@@ -958,9 +960,10 @@ impl PdfView {
 
     /// Görünen bölgenin karolarını öncelik sırasıyla ister.
     fn send_requests(&self) {
+        self.prune_stale();
         let vis = self.visible_pages();
         let (width, height) = (self.width() as f64, self.height() as f64);
-        let (hv, vv) = (self.hval(), self.vval());
+        let (hv, vv) = self.drawn_offset();
         let dev = self.device_scale();
         let mut st = self.st();
         let Some(renderer) = st.renderer.clone() else { return };
@@ -1054,20 +1057,6 @@ impl PdfView {
             }
         }
 
-        // Görünmeyen sayfaların eski ölçekli karolarını bırak.
-        let keep: std::collections::HashSet<usize> = vis.iter().chain(near.iter()).copied().collect();
-        let stale: Vec<TileKey> = st
-            .tiles
-            .keys()
-            .filter(|k| k.tx >= 0 && (k.scale != target || k.rot != rot) && !keep.contains(&k.page))
-            .copied()
-            .collect();
-        for k in stale {
-            if let Some(t) = st.tiles.remove(&k) {
-                st.tile_bytes -= t.bytes;
-            }
-        }
-
         // LRU'dan düşmüş görünür sayfaların metin/bağlantı bilgisini yeniden iste.
         let missing_info: Vec<usize> = order.iter().copied().filter(|p| !st.info.contains_key(p)).collect();
 
@@ -1125,6 +1114,7 @@ impl PdfView {
                 gtk::release_frame(self.upcast_ref());
             }
         }
+        self.prune_stale();
         self.evict();
         match place {
             Some((x, y, w, h)) => {
@@ -1136,6 +1126,102 @@ impl PdfView {
             }
             None => self.queue_draw(),
         }
+    }
+
+    /// Eski ölçekli karolar yalnız net karolar gelene kadar yedektir. Sayfa başına çizimde kullanılanlar
+    /// (`fallbacks`) ve küçültmeye dönülürse kenarları dolduracak en geniş ölçek kalır, gerisi bırakılır:
+    /// birikirlerse her karede üst üste yeniden ölçeklenip hem yakınlaştırmayı yavaşlatır hem bellekte dururlar.
+    fn prune_stale(&self) {
+        let vis = self.visible_pages();
+        let (width, height) = (self.width() as f64, self.height() as f64);
+        let (hv, vv) = self.drawn_offset();
+        let dev = self.device_scale();
+        let (renderer, dropped) = {
+            let mut st = self.st();
+            let target = Self::quant(st.zoom * dev);
+            let (gen, rot) = (st.gen, st.rotation);
+            if st.ys.is_empty() || !st.tiles.keys().any(|k| k.tx >= 0 && (k.scale != target || k.rot != rot)) {
+                return;
+            }
+            let s = target as f64 / 1000.0;
+            let mut keep: HashMap<usize, Vec<u32>> = HashMap::new();
+            for &p in &vis {
+                let Some((tx0, tx1, ty0, ty1, ..)) = Self::tile_bounds(&st, p, width, height, hv, vv, s, 0.0) else { continue };
+                let sharp = (ty0..=ty1).all(|ty| {
+                    (tx0..=tx1).all(|tx| st.tiles.contains_key(&TileKey { gen, page: p, scale: target, rot, tx, ty, thumb: false }))
+                });
+                if !sharp {
+                    keep.insert(p, Self::fallbacks(&st, p, target, Self::visible_part(&st, p, width, height, hv, vv)).0);
+                }
+            }
+            if let (Some(&a), Some(&b)) = (vis.first(), vis.last()) {
+                for p in a.saturating_sub(1)..=(b + 1).min(st.sizes.len() - 1) {
+                    let (dw, dh) = st.disp_size(p);
+                    let area = Self::scale_areas(&st, p, [0.0, 0.0, dw, dh]);
+                    let sharp = area.get(&target).copied().unwrap_or(0.0);
+                    let wide = area.iter().filter(|(k, _)| **k != target).max_by(|a, b| a.1.total_cmp(b.1).then(a.0.cmp(b.0)));
+                    if let Some((scale, _)) = wide.filter(|(_, a)| **a > sharp) {
+                        keep.entry(p).or_default().push(*scale);
+                    }
+                }
+            }
+            let dropped: Vec<TileKey> = st
+                .tiles
+                .keys()
+                .filter(|k| k.tx >= 0 && (k.rot != rot || k.scale != target && !keep.get(&k.page).is_some_and(|v| v.contains(&k.scale))))
+                .copied()
+                .collect();
+            for k in &dropped {
+                if let Some(t) = st.tiles.remove(k) {
+                    st.tile_bytes -= t.bytes;
+                }
+            }
+            (st.renderer.clone(), dropped)
+        };
+        // Aynı ölçeğe hemen dönülürse yeniden çizilebilsinler.
+        if let (Some(r), false) = (renderer, dropped.is_empty()) {
+            r.send(Cmd::Forget(dropped));
+        }
+    }
+
+    /// Sayfanın pencerede görünen parçası, görünen (döndürülmüş) sayfanın pt koordinatlarında.
+    fn visible_part(st: &State, i: usize, width: f64, height: f64, hv: f64, vv: f64) -> [f64; 4] {
+        let (dw, dh) = st.disp_size(i);
+        let (px, py) = (st.page_x(i, width) - hv, st.ys[i] - vv);
+        let (pw, ph) = (st.pws[i].max(1.0), st.phs[i].max(1.0));
+        [(-px).max(0.0) * dw / pw, (-py).max(0.0) * dh / ph, (width - px).min(pw) * dw / pw, (height - py).min(ph) * dh / ph]
+    }
+
+    /// Sayfada her ölçeğin karolarının kapladığı alan (pt²), `part` ile sınırlı.
+    fn scale_areas(st: &State, i: usize, part: [f64; 4]) -> HashMap<u32, f64> {
+        let mut area: HashMap<u32, f64> = HashMap::new();
+        for (k, t) in &st.tiles {
+            if k.page == i && k.tx >= 0 && k.rot == st.rotation && k.gen == st.gen {
+                let a = t.area.map(|v| v as f64 / k.scale_f() as f64);
+                let on = (a[2].min(part[2]) - a[0].max(part[0])).max(0.0) * (a[3].min(part[3]) - a[1].max(part[1])).max(0.0);
+                if on > 0.0 {
+                    *area.entry(k.scale).or_default() += on;
+                }
+            }
+        }
+        area
+    }
+
+    /// Net karolar gelene kadar çizilecek eski ölçekler (alttan üste, en çok iki): görünen parçayı
+    /// (`part`, pt) en çok kaplayan ve ondan daha keskin duran, güncel ölçeğe en yakın olan. İkinci
+    /// değer: alttaki, parçanın tamamını kaplıyor.
+    fn fallbacks(st: &State, i: usize, target: u32, part: [f64; 4]) -> (Vec<u32>, bool) {
+        let total = (part[2] - part[0]).max(0.0) * (part[3] - part[1]).max(0.0);
+        let mut area = Self::scale_areas(st, i, part);
+        area.remove(&target);
+        let far = |v: u32| (v as f64 / target as f64).ln().abs();
+        let share = |a: f64| (a / total * 1000.0) as i64;
+        let Some((&wide, &on)) = area.iter().max_by(|a, b| share(*a.1).cmp(&share(*b.1)).then(far(*b.0).total_cmp(&far(*a.0)))) else {
+            return (Vec::new(), false);
+        };
+        let mut out = vec![wide];
+        out.extend(area.keys().copied().filter(|s| far(*s) < far(wide)).min_by(|a, b| far(*a).total_cmp(&far(*b))));
+        (out, on >= total * (1.0 - 1e-6))
     }
 
     /// Belirtilen sayfanın görünür (veya marjlı) karo aralığını `(tx0, tx1, ty0, ty1, wd, hd, cx, cy)` olarak verir.
@@ -1176,7 +1262,7 @@ impl PdfView {
         if width <= 0.0 || height <= 0.0 {
             return;
         }
-        let (hv, vv) = (self.hval(), self.vval());
+        let (hv, vv) = self.drawn_offset();
         let dev = self.device_scale();
         let (renderer, evicted) = {
             let mut st = self.st();
@@ -1320,7 +1406,7 @@ impl PdfView {
             }
             s.push_rounded_clip(&rounded(r, RADIUS));
             s.push_clip(vr);
-            Self::draw_page(&mut st, s, *i, r, vr, dev);
+            Self::draw_page(&mut st, s, *i, r, vr, (w, h), dev);
             s.pop();
             s.pop();
         }
@@ -1521,7 +1607,7 @@ impl PdfView {
         s.pop();
     }
 
-    fn draw_page(st: &mut State, s: &mut gtk::Snapshot, i: usize, r: &graphene::Rect, vr: &graphene::Rect, dev: f64) {
+    fn draw_page(st: &mut State, s: &mut gtk::Snapshot, i: usize, r: &graphene::Rect, vr: &graphene::Rect, (width, height): (f64, f64), dev: f64) {
         s.append_color(&st.page_bg, r);
         let (dw, dh) = st.disp_size(i);
         let target = Self::quant(st.zoom * dev);
@@ -1545,25 +1631,16 @@ impl PdfView {
                 (layer, k.scale, *k)
             })
             .collect();
-        // Güncel net karolar görünür alanı tamamen örtüyorsa altlarındaki yedekler çizilmez.
-        let (cw, ch) = ((dw * target as f64 / 1000.0).ceil(), (dh * target as f64 / 1000.0).ceil());
-        let (kx, ky) = (cw / rw.max(1.0), ch / rh.max(1.0));
-        let (gx0, gx1) = (((vx0 - rx) * kx).max(0.0), ((vx1 - rx) * kx).min(cw));
-        let (gy0, gy1) = (((vy0 - ry) * ky).max(0.0), ((vy1 - ry) * ky).min(ch));
-        let covered: f64 = items
-            .iter()
-            .filter(|(layer, ..)| *layer == 3)
-            .filter_map(|(.., k)| st.tiles.get(k))
-            .map(|t| {
-                let a = t.area.map(f64::from);
-                (a[2].min(gx1) - a[0].max(gx0)).max(0.0) * (a[3].min(gy1) - a[1].max(gy0)).max(0.0)
-            })
-            .sum();
-        let full = covered > 0.0 && covered >= (gx1 - gx0) * (gy1 - gy0) - 0.5;
-        if full {
-            items.retain(|(layer, ..)| *layer == 3 || *layer == 1);
-        }
-        items.sort_unstable_by_key(|(layer, scale, _)| (*layer, *scale));
+        // Güncel net karolar pencerede görünen alanı tamamen örtüyorsa altlarındaki yedekler çizilmez.
+        // Sayfanın pencere dışına taşan kısmı sayılmaz: karoları istenmediği için hiç tamamlanmaz.
+        let part = Self::visible_part(st, i, width, height, st.page_x(i, width) - rx, st.ys[i] - ry);
+        let total = (part[2] - part[0]).max(0.0) * (part[3] - part[1]).max(0.0);
+        let covered = Self::scale_areas(st, i, part).get(&target).copied().unwrap_or(0.0);
+        let full = covered > 0.0 && covered >= total * (1.0 - 1e-6);
+        // Eski ölçeklerin hepsi değil en çok ikisi yedek olur; önizleme onların kaplamadığı yeri doldurur.
+        let (stale, filled) = if full { (Vec::new(), true) } else { Self::fallbacks(st, i, target, part) };
+        items.retain(|(layer, scale, _)| *layer != 2 || stale.contains(scale));
+        items.sort_unstable_by_key(|(layer, scale, _)| (*layer, stale.iter().position(|s| s == scale)));
         st.use_counter += 1;
         let used = st.use_counter;
         for (layer, scale, key) in items {
@@ -1587,11 +1664,11 @@ impl PdfView {
                 t.used = used;
             } else if layer == 1 {
                 t.used = used;
-                if full {
+                if filled {
                     continue;
                 }
             }
-            let filter = if layer == 3 { gsk::ScalingFilter::Nearest } else { gsk::ScalingFilter::Linear };
+            let filter = if layer == 3 { gsk::ScalingFilter::Nearest } else { gsk::ScalingFilter::Fast };
             let r = rect(x0, y0, x1 - x0, y1 - y0);
             match st.tint {
                 None => s.append_scaled_texture(&t.tex, filter, &r),
@@ -1653,6 +1730,13 @@ impl PdfView {
     fn device_offset(&self) -> (i64, i64) {
         let dev = self.device_scale();
         ((self.hval() * dev).round() as i64, (self.vval() * dev).round() as i64)
+    }
+
+    /// Çizimin kullandığı, aygıt pikseline oturmuş kaydırma; istenen karolar çizilen alanla tam örtüşür.
+    fn drawn_offset(&self) -> (f64, f64) {
+        let dev = self.device_scale();
+        let (x, y) = self.device_offset();
+        (x as f64 / dev, y as f64 / dev)
     }
 
     fn on_scrolled(&self) {
@@ -1922,7 +2006,7 @@ impl PdfView {
         if let Some(a) = a {
             self.restore_anchor(a, ax, ay);
         }
-        self.queue_requests(140);
+        self.queue_requests(ZOOM_SETTLE);
         self.queue_draw();
         self.emit_zoom_changed();
     }
@@ -2076,6 +2160,11 @@ impl PdfView {
     fn set_selection(&self, a: (usize, usize), b: (usize, usize)) {
         {
             let mut st = self.st();
+            // Fare aynı sözcüğün üstünde gezinirken yeniden çizilmez.
+            let ((p0, _), (p1, _)) = Self::ordered((a, b));
+            if st.sel == Some((a, b)) && (p0..=p1).all(|p| st.sel_rects.contains_key(&p)) {
+                return;
+            }
             st.sel = Some((a, b));
             let ((p0, i0), (p1, i1)) = Self::ordered((a, b));
             let mut rects = HashMap::new();
@@ -2647,6 +2736,33 @@ mod tests {
         assert!(ty0 >= 7 && ty1 <= 10, "beklenmedik görünür y karo aralığı: {ty0}..={ty1}");
         // Sayfanın başındaki (ty = 0..2) ekran dışı karolar bu aralıkta değil; atılabilirler.
         assert!(ty0 > 2);
+    }
+
+    /// Sayfa pencereden genişken de "görünen alan kaplandı" sonucu çıkar ve tek yedek ölçek seçilir.
+    #[test]
+    fn stale_scale_covers_only_the_window() {
+        let zoom = 4.0;
+        let mut st = State { gen: 1, zoom, sizes: vec![(720.0, 405.0)], ys: vec![0.0], pws: vec![720.0 * zoom], phs: vec![405.0 * zoom], content_w: 720.0 * zoom, ..Default::default() };
+        let (w, h, hv, vv) = (1000.0, 700.0, 900.0, 300.0);
+        let part = PdfView::visible_part(&st, 0, w, h, hv, vv);
+        assert_eq!(part, [225.0, 75.0, 475.0, 250.0]);
+        let tex = gdk::Texture::from_argb(1, 1, vec![0]);
+        for (scale, cols) in [(4000u32, 0..9), (3000, 0..9), (3500, 1..2)] {
+            let (x0, x1, y0, y1, wd, hd, ..) = PdfView::tile_bounds(&st, 0, w, h, hv, vv, scale as f64 / 1000.0, 0.0).unwrap();
+            for tx in (x0..=x1).filter(|x| cols.contains(&(x - x0))) {
+                for ty in y0..=y1 {
+                    let key = TileKey { gen: 1, page: 0, scale, rot: 0, tx, ty, thumb: false };
+                    let area = [tx * TILE, ty * TILE, ((tx + 1) * TILE).min(wd), ((ty + 1) * TILE).min(hd)];
+                    st.tiles.insert(key, CachedTile { tex: tex.clone(), area, used: 0, bytes: 0 });
+                }
+            }
+        }
+        // 3000 her yeri kaplar; 3500 daha yakındır ama bir sütunu vardır, onun üstüne çizilir.
+        assert_eq!(PdfView::fallbacks(&st, 0, 4000, part), (vec![3000, 3500], true));
+        let total = (part[2] - part[0]) * (part[3] - part[1]);
+        assert!((PdfView::scale_areas(&st, 0, part)[&3000] - total).abs() < 1e-6);
+        // Güncel ölçek de pencereyi kaplar: sayfanın dışarıda kalan kısmı hesaba girmez.
+        assert!((PdfView::scale_areas(&st, 0, part)[&4000] - total).abs() < 1e-6);
     }
 
     #[test]
