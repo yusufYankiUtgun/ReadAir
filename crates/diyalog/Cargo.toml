@@ -1,0 +1,10 @@
+[package]
+name = "readair-dialog"
+description = "ReadAir'in dosya seçici, renk ve yazdırma pencereleri (yalnız gerektiğinde çalışır)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+x11rb = { version = "0.13", default-features = false }

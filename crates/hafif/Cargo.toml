@@ -1,0 +1,13 @@
+[package]
+name = "hafif"
+description = "ReadAir için GTK4/libadwaita benzeri API sunan küçük, bellek dostu X11 arayüz katmanı"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc = "0.2"
+x11rb = { version = "0.13", default-features = false, features = ["shm", "shape", "xinput", "present", "dri3", "sync", "xfixes", "cursor", "resource_manager", "randr"] }
+rustybuzz = "0.20"
+sha1 = "0.10"
+png = "0.18"

@@ -1,0 +1,9 @@
+[package]
+name = "hafif-adw"
+description = "hafif::adw modülünü `adw` adıyla sunar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hafif = { path = "../hafif" }

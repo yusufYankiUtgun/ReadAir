@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=ReadAir
+GenericName=Belge Görüntüleyici
+Comment=PDF, EPUB, Markdown, DOCX ve PPTX belgelerini göz yormayan temalarla oku
+Exec=@EXEC@ %U
+Icon=com.yanki.ReadAir
+Terminal=false
+StartupNotify=true
+StartupWMClass=com.yanki.ReadAir
+Categories=Office;Viewer;
+Keywords=pdf;epub;markdown;docx;pptx;powerpoint;sunum;okuyucu;reader;viewer;koyu;dark;
+MimeType=application/pdf;application/epub+zip;text/markdown;text/x-markdown;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/oxps;application/vnd.ms-xpsdocument;application/vnd.comicbook+zip;application/x-cbz;application/x-fictionbook+xml;application/x-mobipocket-ebook;

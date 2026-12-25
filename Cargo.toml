@@ -1,0 +1,51 @@
+[package]
+name = "readair"
+description = "Göz yormayan temalarla PDF, EPUB, Markdown, DOCX ve PPTX görüntüleyici"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# GTK4/libadwaita yerine kendi hafif arayüz katmanımız (aynı adlar ve davranış).
+gtk = { package = "hafif", path = "crates/hafif" }
+adw = { package = "hafif-adw", path = "crates/hafif-adw" }
+mupdf = { version = "0.8", default-features = false, features = ["xps", "svg", "cbz", "img", "html", "epub", "base14-fonts", "system-fonts"] }
+mupdf-sys = { version = "0.8", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+async-channel = "2"
+libc = "0.2"
+# E-imza bütünlük denetimi (yalnızca doğrulama; anahtar/imza üretilmez).
+sha1 = "0.10"
+sha2 = "0.10"
+rsa = { version = "0.9", default-features = false, features = ["std", "u64_digit"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+p384 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+
+[dev-dependencies]
+readair-convert = { path = "crates/convert" }
+
+[workspace]
+members = [".", "crates/convert", "crates/hafif", "crates/hafif-adw", "crates/diyalog"]
+# `cargo build` ana programı ve iki yardımcısını (readair-convert, readair-dialog) birlikte derler.
+default-members = [".", "crates/convert", "crates/diyalog"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+version = "2.0.0"
+license = "AGPL-3.0-or-later"
+
+# Belgeyi çok çekirdekte dizen küçük ReadAir yaması (bkz. vendor/typst-layout/README-readair.md).
+[patch.crates-io]
+typst-layout = { path = "vendor/typst-layout" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2

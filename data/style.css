@@ -1,0 +1,492 @@
+/* ReadAir */
+
+pdfview:focus-visible {
+  outline: none;
+}
+
+/* ---- yüzen alt araç çubuğu ---- */
+
+.osd-bar {
+  padding: 4px;
+  border-radius: 999px;
+  background-color: @popover_bg_color;
+  color: @popover_fg_color;
+  box-shadow: 0 0 0 1px alpha(black, 0.07),
+              0 2px 5px alpha(black, 0.12),
+              0 10px 28px alpha(black, 0.16);
+}
+
+.osd-bar button.circular {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.osd-sep {
+  margin: 7px 5px;
+}
+
+.page-entry {
+  min-height: 30px;
+  min-width: 0;
+  padding: 0 6px;
+  margin-left: 2px;
+  border-radius: 10px;
+}
+
+.page-total {
+  margin: 0 6px 0 5px;
+}
+
+.zoom-button > button {
+  min-width: 52px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+/* ---- yüzen kenar belge geçiş okları (minimal) ---- */
+
+button.edge-doc-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: transparent;
+  color: alpha(@window_fg_color, 0.75);
+  -gtk-icon-size: 24px;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+button.edge-doc-btn:hover {
+  background-color: alpha(@window_fg_color, 0.14);
+  color: @window_fg_color;
+}
+
+button.edge-doc-btn:active {
+  background-color: alpha(@window_fg_color, 0.22);
+}
+
+/* ---- sayfa teması seçici ---- */
+
+.theme-card {
+  padding: 4px;
+  border-radius: 12px;
+}
+
+.swatch {
+  min-width: 52px;
+  min-height: 38px;
+  padding: 6px 8px 8px 8px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+  transition: box-shadow 160ms ease-out;
+}
+
+.theme-card.selected .swatch {
+  box-shadow: inset 0 0 0 1px alpha(black, 0.12),
+              0 0 0 2px @popover_bg_color,
+              0 0 0 4px @accent_bg_color;
+}
+
+.swatch-text {
+  font-family: serif;
+  font-size: 14pt;
+  font-weight: 600;
+}
+
+.swatch-line {
+  min-height: 3px;
+  border-radius: 2px;
+  background-color: currentColor;
+  opacity: 0.45;
+}
+
+.swatch-check {
+  margin: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  -gtk-icon-size: 10px;
+}
+
+.theme-name {
+  margin-top: 1px;
+}
+
+/* ---- arayüz teması seçici (ana menü) ---- */
+
+.style-selector {
+  margin: 9px 0 12px 0;
+}
+
+.style-selector checkbutton {
+  padding: 1px;
+  min-width: 44px;
+  min-height: 44px;
+  background-clip: content-box;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1px alpha(black, 0.2);
+}
+
+.style-selector checkbutton:checked {
+  box-shadow: inset 0 0 0 2px @accent_bg_color;
+}
+
+.style-selector checkbutton.system {
+  background-image: linear-gradient(-45deg, #1e1e1e 49.99%, #ffffff 50.01%);
+}
+
+.style-selector checkbutton.light {
+  background-color: #ffffff;
+}
+
+.style-selector checkbutton.dark {
+  background-color: #1e1e1e;
+}
+
+.style-selector checkbutton radio,
+.style-selector checkbutton radio:checked {
+  -gtk-icon-source: none;
+  border: none;
+  box-shadow: none;
+  background: none;
+  min-width: 12px;
+  min-height: 12px;
+  padding: 2px;
+  transform: translate(27px, 14px);
+}
+
+.style-selector checkbutton radio:checked {
+  -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+/* ---- küçük resimler ---- */
+
+.thumbnails {
+  background: none;
+}
+
+.thumbnails > row {
+  padding: 10px 6px 8px 6px;
+  margin: 2px 8px;
+  border-radius: 10px;
+}
+
+.thumbnails > row:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+}
+
+.thumbnails > row:selected .thumb-label {
+  color: @accent_color;
+  font-weight: bold;
+  opacity: 1;
+}
+
+.thumb-label {
+  opacity: 0.75;
+}
+
+.search-count {
+  min-width: 5em;
+}
+
+/* ---- kitaplık (Samsung Notes tarzı) ---- */
+
+.library-nav > row {
+  min-height: 40px;
+  border-radius: 10px;
+}
+
+.library-nav > row.drop-above {
+  box-shadow: inset 0 2px 0 0 @accent_bg_color;
+}
+
+.library-nav > row.drop-below {
+  box-shadow: inset 0 -2px 0 0 @accent_bg_color;
+}
+
+.folder-tile.drop-left {
+  box-shadow: -4px 0 0 0 @accent_bg_color, 0 1px 4px alpha(black, 0.18);
+}
+
+.folder-tile.drop-right {
+  box-shadow: 4px 0 0 0 @accent_bg_color, 0 1px 4px alpha(black, 0.18);
+}
+
+.sidebar-handle:hover {
+  background-color: alpha(@accent_bg_color, 0.35);
+}
+
+.library-nav > row.pinned-hint {
+  min-height: 34px;
+  margin: 0 6px;
+  border-radius: 10px;
+  border: 1px dashed alpha(currentColor, 0.18);
+  background: none;
+}
+
+.library-nav > row.pinned-hint.drop-hover {
+  border-color: @accent_bg_color;
+}
+
+.library-nav > row.pinned-title {
+  min-height: 0;
+  margin-top: 10px;
+  padding-top: 4px;
+  padding-bottom: 2px;
+  background: none;
+}
+
+.library-nav .tree-expander {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+}
+
+.dotted-sep {
+  min-height: 0;
+  margin: 10px 10px;
+  background: none;
+  border-top: 2px dotted alpha(currentColor, 0.22);
+}
+
+.library-row.drop-hover,
+.folder-tile.drop-hover,
+.breadcrumb button.drop-hover {
+  box-shadow: inset 0 0 0 2px @accent_bg_color;
+  background-color: alpha(@accent_bg_color, 0.18);
+}
+
+.library-page {
+  padding: 0 28px 48px 28px;
+}
+
+.library-hero {
+  margin: 30px 0 22px 0;
+}
+
+.hero-title {
+  font-size: 26pt;
+  font-weight: 800;
+}
+
+.hero-sub {
+  opacity: 0.6;
+  font-size: 11.5pt;
+}
+
+.breadcrumb {
+  margin: 0 0 20px 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.07);
+}
+
+.breadcrumb button {
+  min-height: 30px;
+  padding: 2px 12px;
+  border-radius: 999px;
+}
+
+.crumb-sep {
+  opacity: 0.45;
+  -gtk-icon-size: 12px;
+}
+
+.section-title {
+  margin: 24px 0 12px 4px;
+  font-size: 14pt;
+  font-weight: 700;
+}
+
+.folder-grid,
+.library-grid {
+  background: none;
+}
+
+.folder-grid > flowboxchild,
+.library-grid > flowboxchild {
+  padding: 6px;
+  border-radius: 16px;
+  background: none;
+}
+
+.folder-grid > flowboxchild:focus-visible,
+.library-grid > flowboxchild:focus-visible {
+  outline: 2px solid alpha(@accent_bg_color, 0.6);
+  outline-offset: -2px;
+}
+
+.folder-tile {
+  border-radius: 14px;
+  box-shadow: 0 1px 4px alpha(black, 0.18);
+  transition: box-shadow 160ms ease-out;
+}
+
+.folder-grid > flowboxchild:hover .folder-tile {
+  box-shadow: 0 4px 14px alpha(black, 0.3);
+}
+
+
+.folder-paper {
+  border-radius: 4px;
+  background-color: #ffffff;
+}
+
+.folder-paper.back {
+  background-color: #e4e4e4;
+}
+
+.folder-body {
+  border-radius: 0 0 14px 14px;
+}
+
+.folder-count {
+  margin: 7px 11px 0 11px;
+  font-size: 9pt;
+  color: alpha(white, 0.85);
+}
+
+.folder-name {
+  margin: 0 11px 9px 11px;
+  font-weight: 700;
+  color: white;
+}
+
+.color-dot {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 999px;
+  color: white;
+  box-shadow: inset 0 0 0 1px alpha(black, 0.15);
+}
+
+.doc-card .book-cover {
+  border-radius: 14px;
+}
+
+.book-cover {
+  border-radius: 14px;
+  background-color: @card_bg_color;
+  box-shadow: 0 0 0 1px alpha(black, 0.07),
+              0 2px 6px alpha(black, 0.14);
+  transition: box-shadow 180ms ease-out;
+}
+
+.library-grid > flowboxchild:hover .book-cover {
+  box-shadow: 0 0 0 1px alpha(black, 0.08),
+              0 6px 20px alpha(black, 0.26);
+}
+
+.cover-placeholder {
+  color: alpha(@window_fg_color, 0.45);
+}
+
+.book-progress > trough {
+  min-height: 4px;
+  border-radius: 0;
+  background-color: alpha(black, 0.28);
+}
+
+.book-progress > trough > progress {
+  min-height: 4px;
+  border-radius: 0;
+  background-color: @accent_bg_color;
+}
+
+.doc-title {
+  font-weight: 600;
+  font-size: 11.5pt;
+}
+
+.doc-date {
+  opacity: 0.6;
+  font-size: 9.5pt;
+}
+
+.doc-card.missing .book-cover {
+  opacity: 0.45;
+}
+
+.missing-badge {
+  margin: 6px;
+  color: @warning_color;
+}
+
+.page-count-badge {
+  margin: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 8.5pt;
+  font-weight: 700;
+  color: #ffffff;
+  background-color: alpha(#141416, 0.78);
+  box-shadow: inset 0 0 0 1px alpha(white, 0.16),
+              0 1px 4px alpha(black, 0.35);
+}
+
+/* DOCX motor geçişi (başlık çubuğu) */
+.engine-switch > button {
+  padding: 2px 10px;
+  font-size: 9.5pt;
+  font-weight: 600;
+}
+
+/* E-imza rozeti (başlık çubuğu) ve ayrıntıları */
+.esign-badge > button {
+  padding: 2px 10px 2px 8px;
+  border-radius: 999px;
+  font-size: 9.5pt;
+  font-weight: 600;
+}
+
+.esign-badge.valid .esign-icon,
+.esign-head-icon.valid {
+  color: @success_color;
+}
+
+.esign-badge.broken > button,
+.esign-head-icon.broken {
+  color: @error_color;
+}
+
+.esign-popover > contents {
+  padding: 14px;
+}
+
+.esign-signer {
+  font-weight: 700;
+}
+
+/* Okuma ilerlemesi: başlık çubuğunun alt kenarında ince çizgi (GNOME Web'deki gibi) */
+progressbar.reading-progress > trough,
+progressbar.reading-progress > trough > progress {
+  min-height: 3px;
+  border-radius: 0;
+}
+
+progressbar.reading-progress > trough {
+  background: none;
+}
+
+progressbar.reading-progress > trough > progress {
+  background-color: @accent_bg_color;
+}
+
+/* ---- PDF dışa aktar diyaloğu ---- */
+
+.export-preview-well {
+  padding: 14px;
+  border-radius: 12px;
+  background-color: alpha(currentColor, 0.05);
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.06);
+}
+
+.export-preview-paper {
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px alpha(black, 0.14),
+              0 4px 16px alpha(black, 0.34);
+}

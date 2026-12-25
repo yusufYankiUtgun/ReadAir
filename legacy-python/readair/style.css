@@ -1,0 +1,240 @@
+/* ReadAir */
+
+.pdf-view:focus-visible {
+  outline: none;
+}
+
+/* ---- yüzen alt araç çubuğu ---- */
+
+.osd-bar {
+  padding: 4px;
+  border-radius: 999px;
+  background-color: @popover_bg_color;
+  color: @popover_fg_color;
+  box-shadow: 0 0 0 1px alpha(black, 0.07),
+              0 2px 5px alpha(black, 0.12),
+              0 10px 28px alpha(black, 0.16);
+}
+
+.osd-bar button.circular {
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.osd-sep {
+  margin: 7px 5px;
+}
+
+.page-entry {
+  min-height: 30px;
+  min-width: 0;
+  padding: 0 6px;
+  margin-left: 2px;
+  border-radius: 10px;
+}
+
+.page-total {
+  margin: 0 6px 0 5px;
+}
+
+.zoom-button > button {
+  min-width: 52px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+/* ---- sayfa teması seçici ---- */
+
+.theme-card {
+  padding: 4px;
+  border-radius: 12px;
+}
+
+.swatch {
+  min-width: 52px;
+  min-height: 38px;
+  padding: 6px 8px 8px 8px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+  transition: box-shadow 160ms ease-out;
+}
+
+.theme-card.selected .swatch {
+  box-shadow: inset 0 0 0 1px alpha(black, 0.12),
+              0 0 0 2px @popover_bg_color,
+              0 0 0 4px @accent_bg_color;
+}
+
+.swatch-text {
+  font-family: serif;
+  font-size: 14pt;
+  font-weight: 600;
+}
+
+.swatch-line {
+  min-height: 3px;
+  border-radius: 2px;
+  background-color: currentColor;
+  opacity: 0.45;
+}
+
+.swatch-check {
+  margin: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  -gtk-icon-size: 10px;
+}
+
+.theme-name {
+  margin-top: 1px;
+}
+
+/* ---- arayüz teması seçici (ana menü) ---- */
+
+.style-selector {
+  margin: 9px 0 12px 0;
+}
+
+.style-selector checkbutton {
+  padding: 1px;
+  min-width: 44px;
+  min-height: 44px;
+  background-clip: content-box;
+  border-radius: 9999px;
+  box-shadow: inset 0 0 0 1px alpha(black, 0.2);
+}
+
+.style-selector checkbutton:checked {
+  box-shadow: inset 0 0 0 2px @accent_bg_color;
+}
+
+.style-selector checkbutton.system {
+  background-image: linear-gradient(-45deg, #1e1e1e 49.99%, #ffffff 50.01%);
+}
+
+.style-selector checkbutton.light {
+  background-color: #ffffff;
+}
+
+.style-selector checkbutton.dark {
+  background-color: #1e1e1e;
+}
+
+.style-selector checkbutton radio,
+.style-selector checkbutton radio:checked {
+  -gtk-icon-source: none;
+  border: none;
+  box-shadow: none;
+  background: none;
+  min-width: 12px;
+  min-height: 12px;
+  padding: 2px;
+  transform: translate(27px, 14px);
+}
+
+.style-selector checkbutton radio:checked {
+  -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+/* ---- küçük resimler ---- */
+
+.thumbnails {
+  background: none;
+}
+
+.thumbnails > row {
+  padding: 10px 6px 8px 6px;
+  margin: 2px 8px;
+  border-radius: 10px;
+}
+
+.thumbnails > row:selected {
+  background-color: alpha(@accent_bg_color, 0.16);
+}
+
+.thumbnails > row:selected .thumb-label {
+  color: @accent_color;
+  font-weight: bold;
+  opacity: 1;
+}
+
+.thumb-label {
+  opacity: 0.75;
+}
+
+.search-count {
+  min-width: 5em;
+}
+
+/* ---- kitaplık ---- */
+
+.library-grid {
+  padding: 28px 32px 40px 32px;
+}
+
+.library-grid > flowboxchild {
+  padding: 8px;
+  border-radius: 14px;
+  background: none;
+}
+
+.library-grid > flowboxchild:focus-visible {
+  outline: 2px solid alpha(@accent_bg_color, 0.6);
+  outline-offset: -2px;
+}
+
+.book-cover {
+  border-radius: 8px;
+  background-color: @card_bg_color;
+  box-shadow: 0 0 0 1px alpha(black, 0.07),
+              0 2px 6px alpha(black, 0.14);
+  transition: box-shadow 180ms ease-out;
+}
+
+.library-grid > flowboxchild:hover .book-cover {
+  box-shadow: 0 0 0 1px alpha(black, 0.08),
+              0 6px 20px alpha(black, 0.26);
+}
+
+.cover-placeholder {
+  color: alpha(@window_fg_color, 0.45);
+}
+
+.book-progress > trough {
+  min-height: 4px;
+  border-radius: 0;
+  background-color: alpha(black, 0.28);
+}
+
+.book-progress > trough > progress {
+  min-height: 4px;
+  border-radius: 0;
+  background-color: @accent_bg_color;
+}
+
+.book-title {
+  font-weight: 600;
+}
+
+.book-card.missing .book-cover {
+  opacity: 0.45;
+}
+
+.missing-badge {
+  margin: 6px;
+  color: @warning_color;
+}
+
+.library-row.drop-hover {
+  background-color: alpha(@accent_bg_color, 0.25);
+  border-radius: 8px;
+}
+
+.sidebar-heading {
+  margin: 16px 12px 6px 12px;
+  font-size: 0.85em;
+}

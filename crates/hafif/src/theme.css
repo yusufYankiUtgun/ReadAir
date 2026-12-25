@@ -1,0 +1,275 @@
+/* libadwaita 1.5 (Yaru) stilinin bu uygulamada kullanılan bölümü. */
+.background { color: @window_fg_color; background-color: @window_bg_color; }
+window.csd { box-shadow: 0 2px 8px 2px rgba(0,0,0,0.13), 0 3px 20px 10px rgba(0,0,0,0.09), 0 6px 32px 16px rgba(0,0,0,0.04), 0 0 0 1px rgba(0,0,0,0.05); border-radius: 12px; outline: 1px solid rgba(255,255,255,0.07); outline-offset: -1px; }
+window.csd:backdrop { box-shadow: 0 1px 3px 3px rgba(0,0,0,0.09), 0 2px 14px 5px rgba(0,0,0,0.05), 0 4px 28px 12px rgba(0,0,0,0.03), 0 0 0 1px rgba(0,0,0,0.02); }
+window.csd.tiled { border-radius: 0; outline: none; box-shadow: 0 0 0 1px alpha(currentColor,0.15); }
+window.csd.maximized, window.csd.fullscreen, window.solid { border-radius: 0; outline: none; box-shadow: none; }
+.large-icons { -gtk-icon-size: 32px; }
+image:disabled { filter: opacity(0.5); }
+label:disabled { filter: opacity(0.5); }
+button label:disabled, button image:disabled, row label:disabled, entry image:disabled { filter: none; }
+.dim-label { opacity: 0.55; }
+.accent { color: @accent_color; }
+.success { color: @success_color; }
+.warning { color: @warning_color; }
+.error { color: @error_color; }
+.title-1 { font-weight: 800; font-size: 20pt; }
+.title-2 { font-weight: 800; font-size: 15pt; }
+.title-3 { font-weight: 700; font-size: 15pt; }
+.title-4 { font-weight: 700; font-size: 13pt; }
+.heading { font-weight: 700; font-size: 11pt; }
+.body { font-weight: 400; font-size: 11pt; }
+.caption-heading { font-weight: 700; font-size: 9pt; }
+.caption { font-weight: 400; font-size: 9pt; }
+.numeric { font-feature-settings: "tnum"; }
+.monospace { font-family: monospace; }
+
+/* düğmeler */
+button { min-height: 24px; min-width: 16px; padding: 5px 10px; border-radius: 6px; font-weight: bold; background-color: alpha(currentColor,0.1); outline: 0 solid transparent; outline-offset: -2px; transition: background 200ms ease; }
+button:hover { background-color: alpha(currentColor,0.15); }
+button:active, button:checked { background-color: alpha(currentColor,0.3); }
+button:checked:hover { background-color: alpha(currentColor,0.35); }
+button:checked:active { background-color: alpha(currentColor,0.4); }
+button:focus:focus-visible { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+button:disabled { filter: opacity(0.5); }
+button.image-button { min-width: 24px; padding-left: 5px; padding-right: 5px; }
+button.text-button { padding-left: 17px; padding-right: 17px; }
+button.text-button.image-button { padding-left: 9px; padding-right: 9px; }
+button.text-button.image-button > box, button.arrow-button > box, button.arrow-button > box > box { border-spacing: 4px; }
+button.text-button.image-button > box > label { padding-left: 2px; padding-right: 2px; }
+button.arrow-button { padding-left: 9px; padding-right: 9px; }
+button.card, .card { border-radius: 12px; }
+button.card { background-color: @card_bg_color; font-weight: inherit; padding: 0; }
+button.card:hover { background-image: image(alpha(currentColor,0.04)); }
+button.card:active { background-image: image(alpha(currentColor,0.08)); }
+.flat-button, button.flat, menubutton.flat > button, headerbar button.image-button, headerbar button.arrow-button, headerbar button.flat, searchbar button.image-button, searchbar .close, popover.menu button.image-button.model { background-color: transparent; }
+button.flat:hover, menubutton.flat > button:hover, headerbar button.image-button:hover, headerbar button.arrow-button:hover, searchbar button.image-button:hover, searchbar .close:hover { background-color: alpha(currentColor,0.07); }
+button.flat:active, menubutton.flat > button:active, headerbar button.image-button:active, headerbar button.arrow-button:active, searchbar button.image-button:active, searchbar .close:active { background-color: alpha(currentColor,0.16); }
+button.flat:checked, menubutton.flat > button:checked, headerbar button.image-button:checked, headerbar button.arrow-button:checked, searchbar button.image-button:checked { background-color: alpha(currentColor,0.1); }
+button.flat:checked:hover, menubutton.flat > button:checked:hover, headerbar button.image-button:checked:hover, headerbar button.arrow-button:checked:hover, searchbar button.image-button:checked:hover { background-color: alpha(currentColor,0.13); }
+button.flat:checked:active, menubutton.flat > button:checked:active, headerbar button.image-button:checked:active, headerbar button.arrow-button:checked:active { background-color: alpha(currentColor,0.19); }
+button.flat:disabled, menubutton.flat > button:disabled, headerbar button.image-button:disabled, searchbar button.image-button:disabled { filter: opacity(0.3); }
+menubutton.circular > button, button.circular { min-width: 34px; min-height: 34px; padding: 0; border-radius: 9999px; }
+menubutton.pill > button, button.pill { padding: 10px 32px; border-radius: 9999px; }
+button.suggested-action:not(.x), button.suggested-action:checked:not(.x) { background-color: @accent_bg_color; color: @accent_fg_color; }
+button.destructive-action:not(.x), button.destructive-action:checked:not(.x) { background-color: @destructive_bg_color; color: @destructive_fg_color; }
+button.opaque:not(.x) { background-color: mix(@window_bg_color,@window_fg_color,0.15); color: @window_fg_color; }
+button.suggested-action:hover, button.destructive-action:hover, button.opaque:hover { background-image: image(alpha(currentColor,0.1)); }
+button.suggested-action:active, button.destructive-action:active, button.opaque:active { background-image: image(rgba(0,0,0,0.2)); }
+button.suggested-action:focus:focus-visible, button.destructive-action:focus:focus-visible { outline-offset: 1px; }
+.linked > button:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.linked > button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+headerbar .linked button.image-button, searchbar .linked button.image-button { background-color: alpha(currentColor,0.1); }
+headerbar .linked button.image-button:hover, searchbar .linked button.image-button:hover { background-color: alpha(currentColor,0.15); }
+headerbar .linked button.image-button:active, headerbar .linked button.image-button:checked, searchbar .linked button.image-button:active, searchbar .linked button.image-button:checked { background-color: alpha(currentColor,0.3); }
+button.color { padding: 5px; }
+menubutton arrow { min-height: 16px; min-width: 16px; }
+menubutton arrow.none { -gtk-icon-source: -gtk-icontheme("open-menu-symbolic"); }
+menubutton arrow.down { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }
+menubutton arrow.up { -gtk-icon-source: -gtk-icontheme("pan-up-symbolic"); }
+button.osd { min-width: 32px; min-height: 32px; color: rgba(255,255,255,0.9); background-color: rgba(0,0,0,0.65); }
+button.osd:hover { color: white; background-color: alpha(mix(black,currentColor,0.15),0.65); }
+button.osd:active { color: white; background-color: alpha(mix(black,currentColor,0.25),0.65); }
+button.link { color: @accent_color; font-weight: inherit; text-decoration: underline; background-color: transparent; }
+
+/* onay ve radyo */
+checkbutton { border-spacing: 4px; border-radius: 9px; padding: 3px; outline: 0 solid transparent; outline-offset: -2px; }
+checkbutton:focus:focus-visible { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+checkbutton.text-button { padding: 4px; }
+check, radio { min-height: 14px; min-width: 14px; -gtk-icon-size: 14px; padding: 3px; box-shadow: inset 0 0 0 2px alpha(currentColor,0.15); }
+check { border-radius: 6px; }
+radio { border-radius: 100%; }
+check:hover, radio:hover { box-shadow: inset 0 0 0 2px alpha(currentColor,0.2); }
+check:active, radio:active { background-color: alpha(currentColor,0.25); box-shadow: none; }
+check:checked, radio:checked { background-color: @accent_bg_color; color: @accent_fg_color; box-shadow: none; }
+check:checked:hover, radio:checked:hover { background-image: image(alpha(currentColor,0.1)); }
+check:checked:active, radio:checked:active { background-image: image(rgba(0,0,0,0.2)); }
+check:disabled, radio:disabled { filter: opacity(0.5); }
+check:checked { -gtk-icon-source: -gtk-icontheme("hafif-check-symbolic"); }
+radio:checked { -gtk-icon-source: -gtk-icontheme("hafif-bullet-symbolic"); }
+switch { border-radius: 14px; padding: 3px; background-color: alpha(currentColor,0.15); outline: 0 solid transparent; outline-offset: 1px; transition: background 200ms ease; }
+switch:hover { background-color: alpha(currentColor,0.2); }
+switch:active { background-color: alpha(currentColor,0.25); }
+switch:focus:focus-visible { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+switch:disabled { filter: opacity(0.5); }
+switch > slider { min-width: 20px; min-height: 20px; border-radius: 50%; background-color: mix(white,@view_bg_color,0.2); box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+switch:hover > slider, switch:active > slider, switch:checked > slider { background-color: white; }
+switch:checked { color: @accent_fg_color; background-color: @accent_bg_color; }
+switch:checked:hover { background-image: image(alpha(currentColor,0.1)); }
+switch:checked:active { background-image: image(rgba(0,0,0,0.2)); }
+
+/* giriş */
+entry { min-height: 34px; padding-left: 9px; padding-right: 9px; border-radius: 6px; border-spacing: 6px; background-color: alpha(currentColor,0.1); outline: 0 solid transparent; outline-offset: -2px; }
+entry:focus-within { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+entry:disabled { filter: opacity(0.5); }
+entry.error { color: @error_color; }
+entry > image { opacity: 0.7; }
+entry > image:hover { opacity: 1; }
+entry > image:active { opacity: 0.8; }
+entry > image.caps-lock-indicator { opacity: 0.3; }
+placeholder { opacity: 0.55; }
+
+/* başlık çubuğu ve pencere düğmeleri */
+headerbar { min-height: 46px; padding: 0; }
+headerbar > windowhandle > box { padding: 6px 7px 6px 7px; }
+headerbar box.start, headerbar box.end { border-spacing: 6px; }
+headerbar box.start { margin-right: 6px; }
+headerbar box.end { margin-left: 6px; }
+windowcontrols { border-spacing: 3px; }
+headerbar windowcontrols > button.image-button { min-width: 24px; padding: 5px; background-color: transparent; }
+windowcontrols > button > image { background-color: alpha(currentColor,0.1); border-radius: 100%; padding: 2px; margin: 2px 0; transition: background 200ms ease; }
+windowcontrols > button:hover > image { background-color: alpha(currentColor,0.15); }
+windowcontrols > button:active > image { background-color: alpha(currentColor,0.3); }
+headerbar .title { padding-left: 12px; padding-right: 12px; font-weight: bold; }
+headerbar .subtitle { font-size: smaller; padding-left: 12px; padding-right: 12px; opacity: 0.55; }
+windowtitle { margin-top: -6px; margin-bottom: -6px; min-height: 12px; }
+toolbarview > .top-bar.raised { background-color: @headerbar_bg_color; color: @headerbar_fg_color; box-shadow: 0 1px alpha(@headerbar_shade_color,0.5), 0 2px 4px alpha(@headerbar_shade_color,0.5); }
+.collapse-spacing { padding-top: 3px; padding-bottom: 3px; }
+.collapse-spacing headerbar { min-height: 40px; }
+.collapse-spacing headerbar > windowhandle > box { padding-top: 3px; padding-bottom: 3px; }
+.collapse-spacing searchbar > revealer > box { padding-top: 3px; padding-bottom: 3px; }
+.collapse-spacing tabbar tabbox { padding-top: 3px; padding-bottom: 3px; }
+searchbar > revealer > box { padding: 6px; }
+searchbar .close { min-width: 18px; min-height: 18px; padding: 4px; border-radius: 50%; margin-left: 10px; margin-right: 4px; }
+
+/* listeler */
+list, listview { color: @view_fg_color; background-color: @view_bg_color; }
+list > row, listview > row { padding: 2px; }
+row { outline: 0 solid transparent; outline-offset: -2px; transition: background 200ms ease; }
+row:focus:focus-visible { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+row.activatable:hover { background-color: alpha(currentColor,0.04); }
+row.activatable:active { background-color: alpha(currentColor,0.08); }
+row:selected { background-color: alpha(@accent_bg_color,0.25); }
+row.activatable:selected:hover { background-color: alpha(@accent_bg_color,0.32); }
+row.activatable:selected:active { background-color: alpha(@accent_bg_color,0.39); }
+row .subtitle { font-size: smaller; opacity: 0.55; }
+row > box.header { margin-left: 12px; margin-right: 12px; border-spacing: 6px; min-height: 50px; }
+row > box.header > box.title { margin-top: 6px; margin-bottom: 6px; border-spacing: 3px; }
+row > box.header > box.title, row > box.header > box.title > .title, row > box.header > box.title > .subtitle { padding: 0; font-weight: inherit; }
+row > box.header > .prefixes, row > box.header > .suffixes { border-spacing: 6px; }
+row > box.header > .prefixes { margin-right: 6px; }
+row.property > box.header > box.title > .title { font-size: smaller; opacity: 0.55; }
+row.property > box.header > box.title > .subtitle { font-size: inherit; opacity: 1; }
+row.entry .floating { font-size: smaller; opacity: 0.55; }
+row.entry .placeholder { opacity: 0.55; }
+row.entry .edit-icon { min-width: 24px; min-height: 24px; padding: 5px; }
+row.entry.focused { outline-color: alpha(@accent_color,0.5); outline-width: 2px; outline-offset: -1px; }
+row.entry.focused:hover, row.entry.focused:active { background-color: transparent; }
+list.boxed-list, .card { background-color: @card_bg_color; color: @card_fg_color; border-radius: 12px; box-shadow: 0 0 0 1px rgba(0,0,0,0.03), 0 1px 3px 1px rgba(0,0,0,0.07), 0 2px 6px 2px rgba(0,0,0,0.03); }
+list.boxed-list > row { border-bottom: 1px solid @card_shade_color; outline-offset: -1px; }
+list.boxed-list > row.activatable:hover { background-color: alpha(currentColor,0.03); }
+list.boxed-list > row.activatable:active { background-color: alpha(currentColor,0.08); }
+list.boxed-list > row:first-child { border-top-left-radius: 12px; border-top-right-radius: 12px; }
+list.boxed-list > row:last-child { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; border-bottom-width: 0; }
+.navigation-sidebar { padding: 6px 0; background-color: transparent; color: inherit; }
+.navigation-sidebar > row { min-height: 36px; padding: 0 8px; border-radius: 6px; margin: 0 6px 2px; }
+.navigation-sidebar row.activatable:hover { background-color: alpha(currentColor,0.07); }
+.navigation-sidebar row.activatable:active { background-color: alpha(currentColor,0.16); }
+.navigation-sidebar row:selected { background-color: alpha(currentColor,0.1); }
+.navigation-sidebar row.activatable:selected:hover { background-color: alpha(currentColor,0.13); }
+.navigation-sidebar row.activatable:selected:active { background-color: alpha(currentColor,0.19); }
+flowbox > flowboxchild { padding: 3px; border-radius: 6px; outline: 0 solid transparent; outline-offset: -2px; }
+flowbox > flowboxchild:focus:focus-visible { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+treeexpander { border-spacing: 4px; }
+expander { min-width: 16px; min-height: 16px; -gtk-icon-source: -gtk-icontheme("pan-end-symbolic"); }
+expander:checked { -gtk-icon-source: -gtk-icontheme("pan-down-symbolic"); }
+
+/* açılır pencereler ve menüler */
+popover, popover.background { background-color: transparent; font-weight: normal; color: @popover_fg_color; }
+popover > contents { background-color: @popover_bg_color; color: @popover_fg_color; background-clip: padding-box; border: 1px solid rgba(0,0,0,0.14); box-shadow: 0 1px 5px 1px rgba(0,0,0,0.09), 0 2px 14px 3px rgba(0,0,0,0.05); padding: 8px; border-radius: 12px; }
+popover.menu > contents { min-width: 120px; padding: 6px; }
+popover.menu separator { margin: 6px 0; }
+popover.menu accelerator { color: alpha(currentColor,0.55); margin-left: 12px; }
+popover.menu modelbutton { min-height: 32px; min-width: 40px; padding: 0 12px; border-radius: 6px; }
+popover.menu modelbutton:selected { background-color: alpha(currentColor,0.1); }
+popover.menu modelbutton:active { background-color: alpha(currentColor,0.19); }
+popover.menu modelbutton:disabled { filter: opacity(0.5); }
+popover.menu modelbutton arrow { min-width: 16px; min-height: 16px; opacity: 0.3; }
+popover.menu modelbutton arrow.left { -gtk-icon-source: -gtk-icontheme("go-previous-symbolic"); margin-left: -2px; margin-right: 6px; }
+popover.menu modelbutton arrow.right { -gtk-icon-source: -gtk-icontheme("go-next-symbolic"); margin-left: 6px; margin-right: -2px; }
+popover.menu check, popover.menu radio { min-width: 14px; min-height: 14px; -gtk-icon-size: 14px; padding: 2px; margin-left: -2px; margin-right: 6px; }
+popover.menu modelbutton check, popover.menu modelbutton radio { background: none; box-shadow: none; color: inherit; }
+popover.menu modelbutton radio { padding: 1px; border: 1px solid alpha(currentColor,0.3); }
+popover.menu label.title { font-weight: bold; padding: 4px 32px; }
+tooltip { padding: 6px 10px; border-radius: 9px; background-color: rgba(0,0,0,0.8); background-clip: padding-box; border: 1px solid rgba(255,255,255,0.1); color: white; }
+
+/* diyaloglar */
+dimming { background-color: alpha(@shade_color,2); }
+sheet { background-color: @window_bg_color; color: @window_fg_color; border-radius: 12px; box-shadow: 0 2px 8px 2px rgba(0,0,0,0.07), 0 3px 20px 10px rgba(0,0,0,0.05), 0 6px 32px 16px rgba(0,0,0,0.02), 0 0 0 1px rgba(0,0,0,0.05); outline: 1px solid rgba(255,255,255,0.07); outline-offset: -1px; }
+sheet.alert { background-color: @dialog_bg_color; color: @dialog_fg_color; border-radius: 13px; outline: none; }
+.message-area { padding: 24px 30px; border-spacing: 24px; }
+.message-area.has-heading.has-body { border-spacing: 10px; }
+.response-area { padding: 0; }
+.response-area > button { padding: 10px 14px; border-radius: 0; background-color: transparent; border-top: 1px solid alpha(currentColor,0.15); }
+.response-area > button:not(:first-child) { border-left: 1px solid alpha(currentColor,0.15); }
+.response-area > button:hover { background-color: alpha(currentColor,0.07); }
+.response-area > button:active { background-color: alpha(currentColor,0.16); }
+.response-area > button:first-child { border-bottom-left-radius: 13px; }
+.response-area > button:last-child { border-bottom-right-radius: 13px; }
+.response-area > button.suggested { color: @accent_color; }
+.response-area > button.destructive { color: @destructive_color; }
+preferencespage > scrolledwindow > viewport > clamp > box { margin: 24px 12px; border-spacing: 24px; }
+preferencesgroup > box { border-spacing: 6px; }
+preferencesgroup > box > box.header { margin-bottom: 6px; border-spacing: 6px; }
+.about-page { margin: 12px; border-spacing: 0; }
+.about-head { margin-bottom: 12px; border-spacing: 5px; }
+button.app-version { padding: 3px 18px; color: @accent_color; border-radius: 999px; margin-top: 3px; background-color: alpha(currentColor,0.15); }
+button.app-version:hover { background-color: alpha(currentColor,0.2); }
+button.app-version:active { background-color: alpha(currentColor,0.35); }
+.keycap { min-width: 20px; min-height: 25px; padding: 2px 6px; background-color: @card_bg_color; color: @card_fg_color; border-radius: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,0.03), 0 1px 3px 1px rgba(0,0,0,0.07), 0 2px 6px 2px rgba(0,0,0,0.03); font-size: smaller; }
+
+/* çubuklar */
+separator { background-color: alpha(currentColor,0.15); min-width: 1px; min-height: 1px; }
+progressbar > trough { min-width: 150px; min-height: 8px; border-radius: 99px; background-color: alpha(currentColor,0.15); }
+progressbar > trough > progress { min-height: 8px; border-radius: 99px; background-color: @accent_bg_color; color: @accent_fg_color; }
+progressbar.osd > trough { min-width: 2px; min-height: 2px; border-radius: 0; background-color: transparent; }
+progressbar.osd > trough > progress { min-height: 2px; border-radius: 0; }
+progressbar:disabled { filter: opacity(0.5); }
+scale { min-height: 10px; min-width: 10px; padding: 12px; }
+scale > trough { border-radius: 99px; background-color: alpha(currentColor,0.15); transition: background 200ms ease; }
+scale > trough > highlight { border-radius: 99px; background-color: @accent_bg_color; color: @accent_fg_color; }
+scale > trough > slider { background-color: mix(white,@view_bg_color,0.2); box-shadow: 0 0 0 1px rgba(0,0,0,0.1), 0 2px 4px rgba(0,0,0,0.2); border-radius: 100%; min-width: 20px; min-height: 20px; outline: 0 solid transparent; outline-offset: 0; }
+scale:focus:focus-visible > trough > slider { outline-color: alpha(@accent_color,0.5); outline-width: 2px; }
+scale:hover > trough, scale:active > trough { background-color: alpha(currentColor,0.2); }
+scale:hover > trough > highlight, scale:active > trough > highlight { background-image: image(alpha(currentColor,0.1)); }
+scale:hover > trough > slider, scale:active > trough > slider { background-color: white; }
+scale:disabled { filter: opacity(0.5); }
+scrollbar trough { border-radius: 10px; transition: all 200ms linear; }
+scrollbar.hovering trough { background-color: alpha(currentColor,0.1); }
+scrollbar slider { border-radius: 10px; background-color: alpha(currentColor,0.2); outline: 1px solid alpha(@scrollbar_outline_color,0.35); transition: all 200ms linear; }
+scrollbar.hovering slider { outline-color: alpha(@scrollbar_outline_color,0.6); }
+scrollbar slider:hover { background-color: alpha(currentColor,0.4); }
+scrollbar slider:active { background-color: alpha(currentColor,0.6); }
+undershoot.top { box-shadow: inset 0 1px alpha(@shade_color,0.75); background: linear-gradient(to bottom, alpha(@shade_color,0.75), transparent 4px); }
+popover undershoot.top { box-shadow: inset 0 1px alpha(@popover_shade_color,0.75); background: linear-gradient(to bottom, alpha(@popover_shade_color,0.75), transparent 4px); }
+.sidebar-pane undershoot.top { box-shadow: inset 0 1px alpha(@sidebar_shade_color,0.75); background: linear-gradient(to bottom, alpha(@sidebar_shade_color,0.75), transparent 4px); }
+spinner { min-width: 16px; min-height: 16px; }
+
+/* kenar çubuğu, sekmeler, bildirim, durum sayfası */
+.sidebar-pane { background-color: @sidebar_bg_color; color: @sidebar_fg_color; box-shadow: inset -1px 0 @sidebar_border_color; }
+.sidebar-pane.end { box-shadow: inset 1px 0 @sidebar_border_color; }
+.content-pane .sidebar-pane { background-color: @secondary_sidebar_bg_color; color: @secondary_sidebar_fg_color; box-shadow: inset -1px 0 @secondary_sidebar_border_color; }
+overlay-split-view > dimming { background-color: @shade_color; }
+tabbar > revealer > .box { padding: 1px; padding-top: 0; padding-bottom: 0; }
+tabbar tabbox { padding-top: 6px; padding-bottom: 6px; min-height: 34px; }
+tabbar tabbox > separator { margin-top: 3px; margin-bottom: 3px; transition: opacity 150ms ease-in-out; }
+tabbar tabbox > separator.hidden { opacity: 0; }
+tab { min-height: 26px; padding: 4px; border-radius: 6px; transition: background 150ms ease-in-out; }
+tab:selected { background-color: alpha(currentColor,0.1); }
+tab:selected:hover { background-color: alpha(currentColor,0.13); }
+tab:selected:active { background-color: alpha(currentColor,0.19); }
+tab:hover { background-color: alpha(currentColor,0.07); }
+tab:active { background-color: alpha(currentColor,0.16); }
+tab button.image-button { padding: 0; margin: 0; min-width: 24px; min-height: 24px; border-radius: 99px; background-color: transparent; }
+tab button.image-button:hover { background-color: alpha(currentColor,0.1); }
+tab button.image-button:active { background-color: alpha(currentColor,0.16); }
+tab.drag { background-color: @headerbar_bg_color; background-image: image(alpha(currentColor,0.19)); color: @headerbar_fg_color; box-shadow: 0 0 0 1px rgba(0,0,0,0.03), 0 1px 3px 1px rgba(0,0,0,0.07), 0 2px 6px 2px rgba(0,0,0,0.03); }
+toast { color: rgba(255,255,255,0.9); background-color: rgba(0,0,0,0.7); margin: 12px 12px 24px 12px; border-radius: 150px; border-spacing: 6px; padding: 6px 6px 6px 12px; }
+toast > .toast-title { margin: 0 6px; font-weight: bold; }
+statuspage > scrolledwindow > viewport > box { margin: 36px 12px; border-spacing: 36px; }
+statuspage box.inner { border-spacing: 12px; }
+statuspage .icon { -gtk-icon-size: 128px; color: alpha(currentColor,0.55); margin-bottom: 24px; }
+statuspage.compact > scrolledwindow > viewport > box { margin: 24px 12px; border-spacing: 24px; }
+statuspage.compact .icon { -gtk-icon-size: 96px; margin-bottom: 12px; }
+statuspage .title { font-weight: 800; font-size: 20pt; }
+statuspage.compact .title { font-size: 18pt; }
